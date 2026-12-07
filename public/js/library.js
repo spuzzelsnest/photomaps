@@ -820,8 +820,8 @@
 				const bits = [];
 				if (sum.copied) bits.push(`${numFmt.format(sum.copied.copied)} copied from the disk${sum.copied.skipped ? ` (${numFmt.format(sum.copied.skipped)} were already there)` : ''}`);
 				const dup = sum.copied && sum.copied.duplicates;
-				if (dup && dup.onDisk) bits.push(`${numFmt.format(dup.onDisk)} duplicate${dup.onDisk === 1 ? '' : 's'} on the disk (see Notes)`);
-				if (dup && dup.alreadyThere) bits.push(`${numFmt.format(dup.alreadyThere)} already on this computer under another name (see Notes)`);
+				if (dup && dup.onDisk) bits.push(`${numFmt.format(dup.onDisk)} duplicate${dup.onDisk === 1 ? '' : 's'} on the disk, copied once (see Notes)`);
+				if (dup && dup.alreadyThere) bits.push(`${numFmt.format(dup.alreadyThere)} already in the destination under another name, not copied (see Notes)`);
 				if (sum.toolsUpdated && sum.toolsUpdated.length) bits.push(`updated ${sum.toolsUpdated.join(' and ')}`);
 				bits.push(`${numFmt.format(sum.added || 0)} new on the map`);
 				if (sum.removed) bits.push(`${numFmt.format(sum.removed)} taken off the map`);
