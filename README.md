@@ -31,6 +31,37 @@ your photos and videos are not touched.
 
 The map tiles come from the internet, so the map itself needs a connection; the photos do not.
 
+### Dates and folders
+
+With *Sort by year and month*, each photo goes into a folder like `2024\2024-07`. The date is
+the first one of these that looks real:
+
+1. the date the camera took the photo
+2. the date a photo app (Photos, Lightroom) saved with it
+3. the creation date, or for a video its media date (shown in this computer's time)
+4. the GPS time
+5. a date in the file name (`IMG_20240714_101010.jpg`, `PXL_...`, WhatsApp's `IMG-20240714-WA0001.jpg`,
+   `Screenshot 2024-07-14 at 10.10.10.png`)
+6. the file's own date, which is only a guess
+
+Dates before 1990, in the future, or that cameras use when their clock was never set (1 January
+1970, 1980, 2000 ...) are ignored. Without any date the photo goes to `No date`. The import notes
+say how many photos were sorted by each rule.
+
+### Duplicates
+
+When copying a disk, a photo that is on the disk twice (also under another name) is copied once,
+and a photo that is already in the destination under another name is not copied again. Two
+different photos with the same name are both kept: the second one gets " (2)". The import notes
+list the duplicates it found.
+
+**Settings → Duplicates → Check for duplicates** looks through the photo and video folders for files
+with exactly the same content and shows, for each, which copy is kept: one in a named folder
+(`Normandie`) before one in a date folder, and the original name before `(2)`, `copy` or a random
+name. Only after you confirm are the other copies moved to a `_photomaps-duplicates` folder inside
+the same photo or video folder. Nothing is deleted: look through that folder, then delete it
+yourself.
+
 ### A new version
 
 Settings → Updates → *Check for updates*. When there is a new photomaps, **Download it** opens the
@@ -59,7 +90,9 @@ How it is put together:
 | `main.js` | Electron: picks the data folder, starts the server on a free local port, opens the window |
 | `preload.js` | the only things the page may ask of Windows: the folder picker, opening a folder, the release page |
 | `lib/server.js` | the local server: page, JSON API (`lib/api.js`) and photo copies |
-| `lib/copier.js` | *Import a disk*: copies the disk to the photo and video folders |
+| `lib/copier.js` | *Import a disk*: copies the disk to the photo and video folders, skipping duplicates |
+| `lib/dates.js` | when a photo or video was taken: the rules for the date folders and the map |
+| `lib/dedupe.js` | Settings → Duplicates: finds exact copies and moves the extras aside |
 | `lib/importer.js` | reads dates and places, makes the pictures, names places, finds trips |
 | `lib/tools.js` | downloads and updates exiftool and ffmpeg on Windows |
 | `lib/updates.js` | asks GitHub for the newest photomaps release |
