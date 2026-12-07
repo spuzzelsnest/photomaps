@@ -1,0 +1,878 @@
+'use strict';
+
+// Settings screen, "Import a disk", folder picker, updates and loading screen of photomaps.
+// Talks to /api/settings, /api/copy, /api/updates and /api/import; everything is built as DOM
+// nodes with text, never as HTML. photomap.js calls window.photoLibrary.
+// In the app, window.photomaps (preload.js) gives the Windows folder picker.
+
+(function () {
+	const numFmt = new Intl.NumberFormat('en-GB');
+	const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+	function el(tag, props = {}, children = []) {
+		const node = document.createElement(tag);
+		for (const [key, value] of Object.entries(props)) {
+			if (key === 'dataset') Object.assign(node.dataset, value);
+			else if (key === 'on') for (const [ev, fn] of Object.entries(value)) node.addEventListener(ev, fn);
+			else node[key] = value;
+		}
+		node.append(...[].concat(children).filter((c) => c !== null && c !== undefined && c !== false));
+		return node;
+	}
+
+	async function api(url, options = {}) {
+		const response = await fetch(url, {
+			cache: 'no-store',
+			...options,
+			headers: options.body ? { 'Content-Type': 'application/json' } : undefined
+		});
+		let data = null;
+		try {
+			data = await response.json();
+		} catch {
+			data = null;
+		}
+		if (!response.ok) {
+			throw Object.assign(new Error((data && data.error) || `The server answered ${response.status}`), { status: response.status });
+		}
+		return data;
+	}
+
+	const post = (url, body = {}) => api(url, { method: 'POST', body: JSON.stringify(body) });
+
+	function bytes(n) {
+		const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+		let i = 0;
+		let v = Number(n) || 0;
+		while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+		return `${v.toLocaleString('en-GB', { maximumFractionDigits: v < 10 && i ? 1 : 0 })} ${units[i]}`;
+	}
+
+	function clock(seconds) {
+		const s = Math.max(0, Math.round(seconds || 0));
+		const h = Math.floor(s / 3600);
+		const m = Math.floor((s % 3600) / 60);
+		const pad = (n) => String(n).padStart(2, '0');
+		return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+	}
+
+	// Keyboard focus stays inside an open dialog; Escape closes it.
+	function trapFocus(root, onEscape) {
+		root.addEventListener('keydown', (e) => {
+			e.stopPropagation();
+			if (e.key === 'Escape' && onEscape) { e.preventDefault(); onEscape(); return; }
+			if (e.key !== 'Tab') return;
+			const focusable = [...root.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
+				.filter((n) => !n.disabled && n.offsetParent !== null);
+			if (!focusable.length) return;
+			const first = focusable[0];
+			const last = focusable[focusable.length - 1];
+			if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+			else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+		});
+	}
+
+	// ---------- folder picker ----------
+
+	const native = window.photomaps;
+
+	function pickFolder(startPath, title) {
+		if (native) return native.pickFolder(title, startPath || undefined);
+		return new Promise((resolve) => {
+			const list = el('div', { className: 'fp-list', role: 'listbox', ariaLabel: 'Folders' });
+			const crumbs = el('div', { className: 'fp-crumbs' });
+			const shortcuts = el('div', { className: 'fp-shortcuts' });
+			const counts = el('span', { className: 'muted fp-counts' });
+			const error = el('p', { className: 'form-error', hidden: true });
+			const choose = el('button', { type: 'button', className: 'btn primary', textContent: 'Choose this folder', disabled: true });
+			const typed = el('input', { type: 'text', className: 'fp-path', placeholder: 'Full path, e.g. ~/Pictures', ariaLabel: 'Folder path', spellcheck: false });
+			let current = null;
+
+			const close = (value) => {
+				overlay.remove();
+				resolve(value);
+			};
+			const overlay = el('div', { className: 'modal-back fp', role: 'dialog', ariaModal: 'true', ariaLabel: title }, [
+				el('div', { className: 'modal glass-card' }, [
+					el('header', { className: 'modal-head' }, [
+						el('h2', { textContent: title }),
+						el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Close', textContent: '×', on: { click: () => close(null) } })
+					]),
+					shortcuts,
+					el('form', { className: 'fp-go', on: { submit: (e) => { e.preventDefault(); if (typed.value.trim()) open(typed.value.trim()); } } }, [
+						typed,
+						el('button', { type: 'submit', className: 'btn', textContent: 'Go' })
+					]),
+					crumbs,
+					list,
+					error,
+					el('footer', { className: 'modal-foot' }, [
+						counts,
+						el('span', { className: 'spacer' }),
+						el('button', { type: 'button', className: 'btn', textContent: 'Cancel', on: { click: () => close(null) } }),
+						choose
+					])
+				])
+			]);
+			choose.addEventListener('click', () => current && close(current.path));
+			trapFocus(overlay, () => close(null));
+			document.body.append(overlay);
+
+			function showShortcuts(items) {
+				shortcuts.replaceChildren(...(items || []).map((s) =>
+					el('button', { type: 'button', className: `chip${s.drive ? ' drive' : ''}`, textContent: s.name, title: s.path, on: { click: () => open(s.path) } })));
+			}
+
+			async function open(dir) {
+				error.hidden = true;
+				list.classList.add('busy');
+				try {
+					const data = await api(`/api/folders?path=${encodeURIComponent(dir)}`);
+					current = data;
+					typed.value = data.path;
+					showShortcuts(data.shortcuts);
+					// Breadcrumbs: each folder on the way is a button.
+					crumbs.replaceChildren(...(data.crumbs || []).flatMap((crumb, i) => [
+						i > 0 ? el('span', { className: 'crumb-sep', textContent: '›', ariaHidden: 'true' }) : null,
+						el('button', { type: 'button', className: 'crumb', textContent: crumb.name, on: { click: () => open(crumb.path) } })
+					].filter(Boolean)));
+					const rows = [];
+					if (data.parent) {
+						rows.push(el('button', { type: 'button', className: 'fp-row up', role: 'option', on: { click: () => open(data.parent) } }, [
+							el('span', { className: 'fp-icon', textContent: '↑', ariaHidden: 'true' }), el('span', { textContent: 'Up one folder' })
+						]));
+					}
+					for (const folder of data.folders) {
+						rows.push(el('button', { type: 'button', className: 'fp-row', role: 'option', on: { click: () => open(folder.path) } }, [
+							el('span', { className: 'fp-icon folder', ariaHidden: 'true' }), el('span', { textContent: folder.name })
+						]));
+					}
+					if (!data.folders.length) rows.push(el('p', { className: 'muted fp-none', textContent: 'No folders inside this one.' }));
+					list.replaceChildren(...rows);
+					list.scrollTop = 0;
+					const bits = [];
+					if (data.photos) bits.push(`${numFmt.format(data.photos)} photo${data.photos === 1 ? '' : 's'}`);
+					if (data.videos) bits.push(`${numFmt.format(data.videos)} video${data.videos === 1 ? '' : 's'}`);
+					counts.textContent = bits.length ? `${bits.join(', ')} here, plus what is in the folders inside` : 'Folders inside are included too';
+					choose.disabled = false;
+				} catch (err) {
+					error.textContent = err.message;
+					error.hidden = false;
+				} finally {
+					list.classList.remove('busy');
+				}
+			}
+
+			if (startPath) open(startPath);
+			else {
+				api('/api/folders').then((data) => {
+					showShortcuts(data.shortcuts);
+					const pictures = data.shortcuts.find((s) => s.name === 'Pictures') || data.shortcuts[0];
+					if (pictures) open(pictures.path);
+				}).catch((err) => { error.textContent = err.message; error.hidden = false; });
+			}
+			setTimeout(() => typed.focus(), 30);
+		});
+	}
+
+	// ---------- settings ----------
+
+	let settingsOpen = false;
+
+	async function openSettings({ welcome = false } = {}) {
+		if (settingsOpen) return;
+		settingsOpen = true;
+		const card = el('div', { className: 'modal glass-card settings' }, el('p', { className: 'muted', textContent: 'Loading settings…' }));
+		const overlay = el('div', { className: 'modal-back', role: 'dialog', ariaModal: 'true', ariaLabel: 'Settings' }, card);
+		const close = () => {
+			overlay.remove();
+			settingsOpen = false;
+		};
+		trapFocus(overlay, welcome ? null : close);
+		document.body.append(overlay);
+
+		let data;
+		try {
+			data = await api('/api/settings');
+		} catch (err) {
+			card.replaceChildren(
+				el('header', { className: 'modal-head' }, [
+					el('h2', { textContent: 'Settings' }),
+					el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Close', textContent: '×', on: { click: close } })
+				]),
+				el('p', { textContent: err.message })
+			);
+			return;
+		}
+
+		const folders = { photos: [...data.photosDirs], videos: [...data.videosDirs] };
+		const error = el('p', { className: 'form-error', role: 'alert', hidden: true });
+
+		function folderList(kind, label, hint) {
+			const box = el('div', { className: 'folder-list' });
+			const draw = () => {
+				box.replaceChildren(...[
+					...folders[kind].map((dir, i) => el('div', { className: 'folder-row' }, [
+						el('span', { className: 'fp-icon folder', ariaHidden: 'true' }),
+						el('span', { className: 'folder-path', title: dir }, [
+							el('b', { textContent: dir.split(/[\\/]/).filter(Boolean).pop() || dir }),
+							el('small', { className: 'muted', textContent: dir })
+						]),
+						el('button', {
+							type: 'button', className: 'icon-btn small', textContent: '×', ariaLabel: `Remove ${dir}`, title: 'Remove',
+							on: { click: () => { folders[kind].splice(i, 1); draw(); } }
+						})
+					])),
+					folders[kind].length ? null : el('p', { className: 'muted folder-none', textContent: 'No folder yet.' }),
+					el('button', {
+						type: 'button', className: 'btn add', textContent: '+ Add a folder',
+						on: {
+							click: async () => {
+								const dir = await pickFolder(folders[kind][folders[kind].length - 1], `Choose a ${kind === 'photos' ? 'photo' : 'video'} folder`);
+								if (dir && !folders[kind].includes(dir)) folders[kind].push(dir);
+								draw();
+							}
+						}
+					})
+				].filter(Boolean));
+			};
+			draw();
+			return el('section', { className: 'set-section' }, [el('h3', { textContent: label }), el('p', { className: 'muted hint', textContent: hint }), box]);
+		}
+
+		const videoCopies = el('input', { type: 'checkbox', checked: data.videoCopies, id: 'setVideoCopies' });
+
+		const save = el('button', { type: 'button', className: 'btn primary', textContent: 'Save and load photos' });
+		const reload = el('button', { type: 'button', className: 'btn', textContent: 'Look for new photos', title: 'Load the folders again without changing them' });
+
+		async function submit(body) {
+			error.hidden = true;
+			save.disabled = reload.disabled = true;
+			try {
+				const result = await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) });
+				close();
+				if (result.import && result.import.state === 'running') showLoading();
+			} catch (err) {
+				error.textContent = err.message;
+				error.hidden = false;
+			} finally {
+				save.disabled = reload.disabled = false;
+			}
+		}
+		const values = () => ({
+			photosDirs: folders.photos,
+			videosDirs: folders.videos,
+			videoCopies: videoCopies.checked
+		});
+		save.addEventListener('click', () => {
+			if (!folders.photos.length && !folders.videos.length) {
+				error.textContent = 'Add at least one folder with photos or videos.';
+				error.hidden = false;
+				return;
+			}
+			submit(values());
+		});
+		reload.addEventListener('click', () => submit(values()));
+
+		const library = data.items
+			? `${numFmt.format(data.items)} photos and videos on the map${data.generated ? `, last loaded ${dateFmt.format(new Date(data.generated))}` : ''}.`
+			: 'Nothing on the map yet.';
+
+		card.replaceChildren(
+			el('header', { className: 'modal-head' }, [
+				el('div', {}, [
+					el('h2', { textContent: welcome ? 'Welcome to photomaps' : 'Settings' }),
+					el('p', { className: 'muted', textContent: welcome
+						? 'Choose the folders on this computer with your photos and videos. Every photo with a location is put on the map. Your files are only read, never changed.'
+						: library })
+				]),
+				welcome ? null : el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Close', textContent: '×', on: { click: close } })
+			]),
+			el('div', { className: 'modal-body' }, [
+				welcome ? null : el('section', { className: 'set-section' }, [
+					el('h3', { textContent: 'From a disk' }),
+					el('p', { className: 'muted hint', textContent: 'Photos and videos on a disk, USB stick or memory card are copied to this computer first, then put on the map.' }),
+					el('button', { type: 'button', className: 'btn', textContent: '＋ Import a disk…', on: { click: () => { close(); openImport(); } } })
+				]),
+				folderList('photos', 'Photo folders', 'Folders on this computer; folders inside them are included too.'),
+				folderList('videos', 'Video folders', 'Videos with a location show on the map as well.'),
+				el('section', { className: 'set-section' }, [
+					el('h3', { textContent: 'Videos' }),
+					el('label', { className: 'switch', htmlFor: 'setVideoCopies' }, [
+						videoCopies,
+						el('span', {}, [el('b', { textContent: 'Make videos playable in the app' }),
+							el('span', { className: 'muted', textContent: 'Makes a copy that plays everywhere. Slow the first time.' })])
+					]),
+				]),
+				duplicatesSection(data.duplicates),
+				updatesSection(data, close),
+				error
+			]),
+			el('footer', { className: 'modal-foot' }, [
+				welcome || !data.items ? null : reload,
+				el('span', { className: 'spacer' }),
+				welcome ? null : el('button', { type: 'button', className: 'btn', textContent: 'Cancel', on: { click: close } }),
+				save
+			])
+		);
+		save.focus();
+	}
+
+	// Exact copies: files with the same content hash. Listed so they can be tidied up by hand;
+	// photomaps shows each photo once and never deletes anything.
+	function duplicatesSection(count) {
+		const list = el('div', { className: 'dup-list', hidden: true });
+		const show = el('button', { type: 'button', className: 'btn', textContent: 'Show them' });
+		show.addEventListener('click', async () => {
+			if (!list.hidden) { list.hidden = true; show.textContent = 'Show them'; return; }
+			show.disabled = true;
+			try {
+				const groups = await api('/api/duplicates');
+				list.replaceChildren(...groups.slice(0, 300).map((group) => el('div', { className: 'dup-group' }, [
+					el('p', { className: 'muted', textContent: `${group.files.length} files, ${bytes(group.size)} each` }),
+					el('ul', {}, group.files.map((f) => el('li', { textContent: f.path, title: f.path })))
+				])));
+				if (groups.length > 300) list.append(el('p', { className: 'muted', textContent: `And ${numFmt.format(groups.length - 300)} more groups.` }));
+				list.hidden = false;
+				show.textContent = 'Hide';
+			} catch (err) {
+				list.replaceChildren(el('p', { className: 'form-error', textContent: err.message }));
+				list.hidden = false;
+			} finally {
+				show.disabled = false;
+			}
+		});
+		return el('section', { className: 'set-section' }, [
+			el('h3', { textContent: 'Exact copies' }),
+			el('p', { className: 'muted hint', textContent: count
+				? `${numFmt.format(count)} file${count === 1 ? ' is an exact copy' : 's are exact copies'} of another file (same content hash). The map shows each photo once; nothing is deleted.`
+				: 'No exact copies found (files are compared by their content hash).' }),
+			count ? show : null,
+			list
+		]);
+	}
+
+	// ---------- updates ----------
+
+	// Settings → Updates: photomaps itself (a new .exe on GitHub) and the photo tools.
+	function updatesSection(data, closeSettings) {
+		const body = el('div', { className: 'updates' });
+		const check = el('button', { type: 'button', className: 'btn', textContent: 'Check for updates' });
+		const toolLine = (name, t) => el('li', { className: t.found ? 'ok' : 'missing' }, [
+			el('span', { className: 'tool-dot', ariaHidden: 'true' }),
+			el('b', { textContent: name }),
+			el('span', { className: 'muted', textContent: t.found ? ` ${t.text || 'found'}` : ` ${t.text || 'missing'}` })
+		]);
+		const intro = () => body.replaceChildren(
+			el('p', { className: 'muted hint', textContent: `photomaps ${data.version || ''}. exiftool reads the dates and places of the photos; ffmpeg makes the pictures and videos.` }),
+			el('ul', { className: 'tools-list' }, [
+				toolLine('exiftool', { found: data.tools.exiftool, text: data.tools.exiftool ? 'ready' : data.tools.managed ? 'is downloaded the first time photos load' : 'missing: brew install exiftool' }),
+				toolLine('ffmpeg', { found: data.tools.ffmpeg || data.tools.sips, text: data.tools.ffmpeg ? 'ready' : data.tools.managed ? 'is downloaded the first time photos load' : 'missing: brew install ffmpeg' })
+			])
+		);
+		intro();
+		check.addEventListener('click', async () => {
+			check.disabled = true;
+			check.textContent = 'Checking…';
+			try {
+				const u = await api('/api/updates');
+				drawUpdates(body, u, data, closeSettings);
+				remember(u);
+			} catch (err) {
+				body.append(el('p', { className: 'form-error', textContent: err.message }));
+			} finally {
+				check.disabled = false;
+				check.textContent = 'Check again';
+			}
+		});
+		return el('section', { className: 'set-section' }, [el('h3', { textContent: 'Updates' }), body, check]);
+	}
+
+	function drawUpdates(body, u, data, closeSettings) {
+		const rows = [];
+		const app = u.app || {};
+		if (app.error) rows.push(el('p', { className: 'muted', textContent: `photomaps ${app.current}: could not check (${app.error}).` }));
+		else if (app.update) {
+			rows.push(el('p', {}, [
+				el('b', { textContent: `photomaps ${app.latest} is out` }),
+				el('span', { className: 'muted', textContent: ` (you have ${app.current}). ` }),
+				native ? el('button', { type: 'button', className: 'btn primary small', textContent: 'Download it', on: { click: () => native.openRelease(app.download || app.url) } }) : null
+			]));
+			rows.push(el('p', { className: 'muted hint', textContent: 'Close photomaps, and put the new .exe in place of the old one. The photos, favourites and captions stay.' }));
+		} else rows.push(el('p', { className: 'muted', textContent: `photomaps ${app.current} is the newest version.` }));
+
+		const t = u.tools || {};
+		const items = [];
+		let anyUpdate = false;
+		for (const name of ['exiftool', 'ffmpeg']) {
+			const x = t[name] || {};
+			let text;
+			if (t.managed) {
+				if (x.error) text = `${x.installed || 'not downloaded yet'}; could not check for a newer one`;
+				else if (x.update) { anyUpdate = true; text = x.installed ? `${x.installed} → ${x.latest} is available` : `${x.latest} will be downloaded`; }
+				else text = `${x.installed} (newest)`;
+			} else {
+				text = x.running ? `${x.running} (update it with brew upgrade ${name})` : `missing: brew install ${name}`;
+			}
+			items.push(el('li', { className: (t.managed ? x.installed : x.running) ? 'ok' : 'missing' }, [
+				el('span', { className: 'tool-dot', ariaHidden: 'true' }), el('b', { textContent: name }), el('span', { className: 'muted', textContent: ` ${text}` })
+			]));
+		}
+		rows.push(el('ul', { className: 'tools-list' }, items));
+		if (anyUpdate) {
+			const go = el('button', { type: 'button', className: 'btn primary', textContent: 'Update the photo tools' });
+			go.addEventListener('click', async () => {
+				go.disabled = true;
+				try {
+					const status = await post('/api/tools/update');
+					closeSettings();
+					showLoading(status);
+				} catch (err) {
+					go.disabled = false;
+					body.append(el('p', { className: 'form-error', textContent: err.message }));
+				}
+			});
+			rows.push(go);
+		}
+		body.replaceChildren(...rows);
+	}
+
+	// Once a day the app looks for updates by itself and says so in a small note.
+	function remember(u) {
+		try { localStorage.setItem('pm-update-check', String(Date.now())); } catch { /* fine */ }
+		return u;
+	}
+
+	async function autoCheck() {
+		let last = 0;
+		try { last = Number(localStorage.getItem('pm-update-check')) || 0; } catch { /* fine */ }
+		if (Date.now() - last < 20 * 3600 * 1000) return;
+		try {
+			const u = remember(await api('/api/updates'));
+			const tools = u.tools || {};
+			const toolUpdate = tools.managed && ['exiftool', 'ffmpeg'].some((n) => tools[n] && tools[n].installed && tools[n].update);
+			if (u.app && u.app.update) toast(`photomaps ${u.app.latest} is out.`, 'Settings', () => openSettings());
+			else if (toolUpdate) toast('Newer photo tools are available.', 'Settings', () => openSettings());
+		} catch {
+			// offline: try again next time
+		}
+	}
+
+	function toast(text, label, action) {
+		const box = document.getElementById('toast');
+		if (!box) return;
+		box.replaceChildren(
+			el('span', { textContent: text }),
+			label ? el('button', { type: 'button', className: 'btn small', textContent: label, on: { click: () => { box.hidden = true; action(); } } }) : null,
+			el('button', { type: 'button', className: 'icon-btn small', textContent: '×', ariaLabel: 'Close', on: { click: () => { box.hidden = true; } } })
+		);
+		box.hidden = false;
+	}
+
+	// ---------- import a disk ----------
+
+	let importOpen = false;
+
+	async function openImport({ welcome = false } = {}) {
+		if (importOpen) return;
+		importOpen = true;
+		const card = el('div', { className: 'modal glass-card import' }, el('p', { className: 'muted', textContent: 'Loading…' }));
+		const overlay = el('div', { className: 'modal-back', role: 'dialog', ariaModal: 'true', ariaLabel: 'Import a disk' }, card);
+		const close = () => {
+			overlay.remove();
+			importOpen = false;
+		};
+		trapFocus(overlay, close);
+		document.body.append(overlay);
+
+		let data;
+		try {
+			data = await api('/api/settings');
+		} catch (err) {
+			card.replaceChildren(el('p', { className: 'form-error', textContent: err.message }),
+				el('button', { type: 'button', className: 'btn', textContent: 'Close', on: { click: close } }));
+			return;
+		}
+
+		const sources = [];
+		const dest = { photos: data.photoDest, videos: data.videoDest };
+		const error = el('p', { className: 'form-error', role: 'alert', hidden: true });
+		const go = el('button', { type: 'button', className: 'btn primary', textContent: 'Copy and show on the map', disabled: true });
+		const byDate = el('input', { type: 'checkbox', checked: data.byDate !== false, id: 'impByDate' });
+
+		const sourceBox = el('div', { className: 'folder-list' });
+		const drawSources = () => {
+			sourceBox.replaceChildren(
+				...sources.map((src, i) => el('div', { className: 'folder-row' }, [
+					el('span', { className: 'fp-icon disk', ariaHidden: 'true' }),
+					el('span', { className: 'folder-path', title: src.path }, [
+						el('b', { textContent: src.path.split(/[\\/]/).filter(Boolean).pop() || src.path }),
+						el('small', { className: 'muted', textContent: src.count || 'Counting photos and videos…' })
+					]),
+					el('button', { type: 'button', className: 'icon-btn small', textContent: '×', ariaLabel: `Remove ${src.path}`, title: 'Remove',
+						on: { click: () => { sources.splice(i, 1); drawSources(); } } })
+				])),
+				el('button', { type: 'button', className: sources.length ? 'btn add' : 'btn primary add big', textContent: sources.length ? '+ Add another disk or folder' : 'Choose the disk…', on: { click: addSource } })
+			);
+			go.disabled = !sources.length;
+		};
+
+		async function addSource() {
+			const dir = await pickFolder(sources.length ? sources[sources.length - 1].path : undefined, 'Choose the disk (or folder) with the photos and videos');
+			if (!dir || sources.some((s) => s.path === dir)) return;
+			const src = { path: dir, count: '' };
+			sources.push(src);
+			drawSources();
+			try {
+				const c = await api(`/api/count?path=${encodeURIComponent(dir)}`);
+				const bits = [];
+				bits.push(`${numFmt.format(c.photos)} photo${c.photos === 1 ? '' : 's'}`);
+				bits.push(`${numFmt.format(c.videos)} video${c.videos === 1 ? '' : 's'}`);
+				src.count = `${bits.join(', ')}${c.partial ? ' or more' : ''} · ${bytes(c.bytes)}${c.photos + c.videos ? '' : ' (none found here)'}`;
+			} catch (err) {
+				src.count = err.message;
+			}
+			drawSources();
+		}
+
+		const destRow = (kind, label) => {
+			const row = el('div', { className: 'folder-row dest' });
+			const draw = () => row.replaceChildren(
+				el('span', { className: 'fp-icon folder', ariaHidden: 'true' }),
+				el('span', { className: 'folder-path', title: dest[kind] }, [el('b', { textContent: label }), el('small', { className: 'muted', textContent: dest[kind] })]),
+				el('button', { type: 'button', className: 'btn small', textContent: 'Change…', on: { click: async () => {
+					const dir = await pickFolder(dest[kind], `Where should the ${kind} go?`);
+					if (dir) { dest[kind] = dir; draw(); }
+				} } })
+			);
+			draw();
+			return row;
+		};
+
+		go.addEventListener('click', async () => {
+			error.hidden = true;
+			go.disabled = true;
+			try {
+				const status = await api('/api/copy', { method: 'POST', body: JSON.stringify({
+					sources: sources.map((s) => s.path), photoDest: dest.photos, videoDest: dest.videos, byDate: byDate.checked
+				}) });
+				close();
+				showLoading(status);
+			} catch (err) {
+				error.textContent = err.message;
+				error.hidden = false;
+				go.disabled = false;
+			}
+		});
+
+		drawSources();
+		card.replaceChildren(
+			el('header', { className: 'modal-head' }, [
+				el('div', {}, [
+					el('h2', { textContent: welcome ? 'Welcome to photomaps' : 'Import a disk' }),
+					el('p', { className: 'muted', textContent: 'Copies the photos and videos from a disk, USB stick or memory card to this computer, and puts every one with a location on the map. The disk itself is only read.' })
+				]),
+				welcome ? null : el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Close', textContent: '×', on: { click: close } })
+			]),
+			el('div', { className: 'modal-body' }, [
+				el('section', { className: 'set-section' }, [el('h3', { textContent: '1. From' }), sourceBox]),
+				el('section', { className: 'set-section' }, [
+					el('h3', { textContent: '2. To' }),
+					el('div', { className: 'folder-list' }, [destRow('photos', 'Photos'), destRow('videos', 'Videos')]),
+					el('label', { className: 'switch', htmlFor: 'impByDate' }, [
+						byDate,
+						el('span', {}, [el('b', { textContent: 'Sort by year and month' }),
+							el('span', { className: 'muted', textContent: 'Puts them in folders like 2024 › 2024-07. Off: keeps the folders as they are on the disk.' })])
+					]),
+					el('p', { className: 'muted hint', textContent: 'Nothing is overwritten. Photos that are already there are skipped, so importing the same disk again only copies what is new.' })
+				]),
+				error
+			]),
+			el('footer', { className: 'modal-foot' }, [
+				welcome ? el('button', { type: 'button', className: 'btn link', textContent: 'Photos already on this computer?', on: { click: () => { close(); openSettings({ welcome: true }); } } }) : null,
+				el('span', { className: 'spacer' }),
+				welcome ? null : el('button', { type: 'button', className: 'btn', textContent: 'Cancel', on: { click: close } }),
+				go
+			])
+		);
+		go.focus();
+	}
+
+	// ---------- the corner: loading goes on while the map is shown ----------
+
+	let corner = null;
+
+	function showCorner(first) {
+		if (corner) return;
+		const box = document.getElementById('corner');
+		if (!box) return;
+		const label = el('span', { className: 'cn-label' });
+		const count = el('span', { className: 'cn-count muted' });
+		const fill = el('div', { className: 'ld-fill' });
+		const track = el('div', { className: 'ld-track', role: 'progressbar', ariaValueMin: 0, ariaValueMax: 100 }, fill);
+		const more = el('button', { type: 'button', className: 'btn small', textContent: 'Details', on: { click: () => { stopCorner(false); showLoading(null, { fromCorner: true }); } } });
+		box.replaceChildren(el('div', { className: 'cn-head' }, [label, el('span', { className: 'spacer' }), more]), track, count);
+		box.hidden = false;
+		document.body.classList.add('importing');
+		let timer = null;
+
+		function draw(s) {
+			const phases = s.phases || [];
+			const phase = phases.find((p) => p.id === s.phase);
+			if (s.state === 'running') {
+				label.textContent = phase ? phase.label : 'Working…';
+				if (s.total > 0) {
+					const pct = Math.min(100, (s.done / s.total) * 100);
+					track.classList.remove('busy');
+					fill.style.width = `${pct.toFixed(1)}%`;
+					count.textContent = s.unit === 'bytes' ? `${bytes(s.done)} of ${bytes(s.total)}` : `${numFmt.format(s.done)} of ${numFmt.format(s.total)}`;
+				} else {
+					track.classList.add('busy');
+					fill.style.width = '';
+					count.textContent = '';
+				}
+				return;
+			}
+			clearInterval(timer);
+			track.classList.remove('busy');
+			if (s.state === 'done') {
+				label.textContent = 'All done';
+				fill.style.width = '100%';
+				count.textContent = `${numFmt.format((s.summary && s.summary.total) || 0)} on the map`;
+				setTimeout(() => location.reload(), 1200);
+			} else {
+				label.textContent = s.state === 'stopped' ? 'Stopped' : 'Could not finish';
+				count.textContent = s.error || '';
+				box.classList.add('failed');
+			}
+		}
+
+		async function poll() {
+			try { draw(await api('/api/import')); } catch { /* try again */ }
+		}
+		function stopCorner(hideBox = true) {
+			clearInterval(timer);
+			if (hideBox) {
+				box.hidden = true;
+				document.body.classList.remove('importing');
+			}
+			corner = null;
+		}
+		corner = { stop: stopCorner };
+		if (first) draw(first);
+		timer = setInterval(poll, 1000);
+	}
+
+	// The loading screen makes way for the map once the places are known (after reading the dates
+	// and places): the rest goes on in the corner.
+	const EARLY_AFTER = 'read';
+	let earlyDone = null;   // the import (its start time) that already went to the corner
+
+	const ORDER = ['tools', 'copy', 'find', 'read', 'hash', 'pictures', 'videos', 'places', 'save'];
+	function pastChecks(s) {
+		return s.state === 'running' && ORDER.indexOf(s.phase) > ORDER.indexOf(EARLY_AFTER);
+	}
+
+	function toCorner(s) {
+		earlyDone = s.started;
+		if (corner) corner.stop(false);
+		corner = null;
+		showCorner(s);
+		if (window.photoMap && window.photoMap.showEarly) window.photoMap.showEarly();
+	}
+
+	// ---------- loading screen ----------
+
+	let loading = null;
+
+	function showLoading(first, { fromCorner = false } = {}) {
+		if (loading) return;
+		if (corner) corner.stop();
+		const bar = el('div', { className: 'ld-fill' });
+		const track = el('div', { className: 'ld-track', role: 'progressbar', ariaValueMin: 0, ariaValueMax: 100 }, bar);
+		const title = el('h2', { textContent: 'Loading your photos' });
+		const phaseText = el('p', { className: 'ld-phase' });
+		const count = el('p', { className: 'ld-count' });
+		const detail = el('p', { className: 'ld-detail muted' });
+		const steps = el('ol', { className: 'ld-steps' });
+		const time = el('span', { className: 'muted' });
+		const notes = el('details', { className: 'ld-notes', hidden: true });
+		const mosaic = el('div', { className: 'ld-mosaic', ariaHidden: 'true' });
+		const stop = el('button', { type: 'button', className: 'btn', textContent: 'Stop' });
+		const hide = el('button', { type: 'button', className: 'btn', textContent: 'Show the map', title: 'Keep loading in the corner and look at the map', hidden: true });
+		const actions = el('div', { className: 'ld-actions' }, [time, el('span', { className: 'spacer' }), hide, stop]);
+		const card = el('div', { className: 'ld-card glass-card', ariaLive: 'polite' }, [
+			el('span', { className: 'ld-mark brand-mark', ariaHidden: 'true' }), title, phaseText, track, count, detail, steps, notes, actions
+		]);
+		const overlay = el('div', { className: 'loading', role: 'dialog', ariaModal: 'true', ariaLabel: 'Loading your photos' }, [mosaic, card]);
+		trapFocus(overlay, null);
+		document.body.append(overlay);
+		stop.focus();
+
+		const shown = new Set();
+		let timer = null;
+		let finished = false;
+		let last = first || null;
+
+		hide.addEventListener('click', () => {
+			if (!last || last.state !== 'running') return;
+			closeLoading();
+			toCorner(last);
+		});
+
+		stop.addEventListener('click', async () => {
+			if (finished) return;
+			stop.disabled = true;
+			stop.textContent = 'Stopping…';
+			try {
+				await post('/api/import/stop');
+			} catch (err) {
+				detail.textContent = err.message;
+				stop.disabled = false;
+				stop.textContent = 'Stop';
+			}
+		});
+
+		function addThumbs(list) {
+			for (const src of list || []) {
+				if (shown.has(src) || !/^\/media\/photos\/[0-9a-f]{16}\.t\.jpg$/.test(src)) continue;
+				shown.add(src);
+				const img = el('img', { src, alt: '', decoding: 'async' });
+				img.addEventListener('load', () => img.classList.add('in'));
+				mosaic.prepend(img);
+				while (mosaic.children.length > 60) mosaic.lastChild.remove();
+			}
+		}
+
+		// The notes list is only redrawn when the notes change, so it keeps its scroll position
+		// (and stays at the bottom if you were reading the newest note).
+		const notesTitle = el('summary');
+		const notesList = el('ul');
+		notes.append(notesTitle, notesList);
+		let notesKey = '';
+		function drawNotes(messages) {
+			const key = messages.join('\n');
+			if (!messages.length || key === notesKey) return;
+			notesKey = key;
+			notes.hidden = false;
+			notesTitle.textContent = `Notes (${messages.length})`;
+			const atBottom = notesList.scrollHeight - notesList.scrollTop - notesList.clientHeight < 4;
+			const top = notesList.scrollTop;
+			notesList.replaceChildren(...messages.map((m) => el('li', { textContent: m })));
+			notesList.scrollTop = atBottom ? notesList.scrollHeight : top;
+		}
+
+		function draw(s) {
+			last = s;
+			// Past the checks: the map opens, and loading goes on in the corner.
+			if (!fromCorner && pastChecks(s) && earlyDone !== s.started) {
+				closeLoading();
+				toCorner(s);
+				return;
+			}
+			hide.hidden = !pastChecks(s);
+			const phases = s.phases || [];
+			const index = Math.max(0, phases.findIndex((p) => p.id === s.phase));
+			steps.replaceChildren(...phases.map((p, i) => {
+				const stateClass = s.state === 'done' || i < index ? 'done' : i === index && s.state === 'running' ? 'now' : '';
+				return el('li', { className: stateClass, textContent: p.label });
+			}));
+			time.textContent = s.elapsed ? `Time: ${clock(s.elapsed)}` : '';
+			addThumbs(s.recent);
+
+			drawNotes(s.messages || []);
+
+			if (s.state === 'running') {
+				const phase = phases[index];
+				phaseText.textContent = phase ? `${phase.label}…` : 'Working…';
+				if (s.total > 0) {
+					const pct = Math.min(100, (s.done / s.total) * 100);
+					track.classList.remove('busy');
+					bar.style.width = `${pct.toFixed(1)}%`;
+					track.setAttribute('aria-valuenow', String(Math.round(pct)));
+					count.textContent = s.unit === 'bytes'
+						? `${bytes(s.done)} of ${bytes(s.total)}`
+						: `${numFmt.format(s.done)} of ${numFmt.format(s.total)}`;
+				} else {
+					track.classList.add('busy');
+					bar.style.width = '';
+					track.removeAttribute('aria-valuenow');
+					count.textContent = s.phase === 'find' && s.done ? `${numFmt.format(s.done)} files found` : '';
+				}
+				detail.textContent = s.detail || '';
+				return;
+			}
+
+			// Finished: done, stopped or failed.
+			finished = true;
+			clearInterval(timer);
+			track.classList.remove('busy');
+			detail.textContent = '';
+			if (s.state === 'done') {
+				const sum = s.summary || {};
+				title.textContent = 'All done';
+				hide.hidden = true;
+				bar.style.width = '100%';
+				phaseText.textContent = `${numFmt.format(sum.total || 0)} photos and videos on the map, ${numFmt.format(sum.trips || 0)} trips.`;
+				const bits = [];
+				if (sum.copied) bits.push(`${numFmt.format(sum.copied.copied)} copied from the disk${sum.copied.skipped ? ` (${numFmt.format(sum.copied.skipped)} were already there)` : ''}`);
+				if (sum.toolsUpdated && sum.toolsUpdated.length) bits.push(`updated ${sum.toolsUpdated.join(' and ')}`);
+				bits.push(`${numFmt.format(sum.added || 0)} new on the map`);
+				if (sum.removed) bits.push(`${numFmt.format(sum.removed)} taken off the map`);
+				if (sum.recognised) bits.push(`${numFmt.format(sum.recognised)} found again at a new place`);
+				if (sum.skipped) bits.push(`${numFmt.format(sum.skipped)} could not be read`);
+				if (sum.duplicates) bits.push(`${numFmt.format(sum.duplicates)} exact copies (see Settings)`);
+				count.textContent = bits.join(' · ');
+				const show = el('button', { type: 'button', className: 'btn primary', textContent: 'Show the map', on: { click: () => location.reload() } });
+				actions.replaceChildren(time, el('span', { className: 'spacer' }), show);
+				show.focus();
+				if (!sum.skipped && !(s.messages && s.messages.length)) setTimeout(() => location.reload(), 2500);
+			} else {
+				title.textContent = s.state === 'stopped' ? 'Stopped' : 'Could not load the photos';
+				phaseText.textContent = s.error || '';
+				count.textContent = '';
+				card.classList.add('failed');
+				const back = el('button', { type: 'button', className: 'btn primary', textContent: 'Settings', on: { click: () => { closeLoading(); openSettings(); } } });
+				const closeBtn = el('button', { type: 'button', className: 'btn', textContent: 'Close', on: { click: closeLoading } });
+				actions.replaceChildren(time, el('span', { className: 'spacer' }), closeBtn, back);
+				back.focus();
+			}
+		}
+
+		function closeLoading() {
+			clearInterval(timer);
+			overlay.remove();
+			loading = null;
+		}
+
+		async function poll() {
+			try {
+				draw(await api('/api/import'));
+			} catch (err) {
+				detail.textContent = `Waiting for the server… (${err.message})`;
+			}
+		}
+		loading = { close: closeLoading };
+		if (first) draw(first);
+		poll();
+		timer = setInterval(poll, 1000);
+	}
+
+	// On page load: an import may already be running (started here, in another tab, or by npm run import).
+	async function checkImport() {
+		try {
+			const status = await api('/api/import');
+			if (status.state === 'running') {
+				if (pastChecks(status)) toCorner(status);
+				else showLoading(status);
+				return true;
+			}
+		} catch {
+			// no API: plain static copy of the page
+		}
+		return false;
+	}
+
+	window.photoLibrary = { openSettings, openImport, checkImport, showLoading };
+	setTimeout(autoCheck, 5000);
+})();

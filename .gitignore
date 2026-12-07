@@ -14,3 +14,5 @@ data/
 # OS clutter
 .DS_Store
 Thumbs.db
+.claude/
+public/vendor/

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>photomaps</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#111317">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://server.arcgisonline.com; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/vendor/MarkerCluster.css">
+  <link rel="stylesheet" href="/css/photomap.css">
+
+  <script src="/vendor/leaflet.js" defer></script>
+  <script src="/vendor/leaflet.markercluster.js" defer></script>
+  <script src="/vendor/leaflet-heat.js" defer></script>
+  <script src="/vendor/d3-array.min.js" defer></script>
+  <script src="/vendor/d3-geo.min.js" defer></script>
+  <script src="/vendor/topojson-client.min.js" defer></script>
+  <script src="/js/globe.js" defer></script>
+  <script src="/js/library.js" defer></script>
+  <script src="/js/photomap.js" defer></script>
+</head>
+<body>
+  <div id="map" aria-label="Map of photos"></div>
+
+  <aside id="side" class="glass">
+    <header class="side-head">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>photomaps</h1>
+          <p id="summary" class="muted">Loading…</p>
+        </div>
+        <button type="button" id="settingsBtn" class="icon-btn" aria-label="Settings" title="Settings: folders and options">⚙</button>
+        <button type="button" id="collapse" class="icon-btn" aria-label="Hide the side panel" title="Hide panel">‹</button>
+      </div>
+      <button type="button" id="importBtn" class="btn primary import-btn" title="Copy photos and videos from a disk and put them on the map">＋ Import a disk</button>
+      <form id="search" role="search">
+        <input type="search" placeholder="Search places, folders, dates, cameras" aria-label="Search">
+      </form>
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="trips" aria-selected="true">Trips</button>
+        <button type="button" role="tab" data-tab="favs">Favourites</button>
+        <button type="button" role="tab" data-tab="today">On this day</button>
+        <button type="button" role="tab" data-tab="stats">Stats</button>
+        <button type="button" role="tab" data-tab="results" hidden>Results</button>
+      </nav>
+    </header>
+    <div id="filter" class="filter" hidden>
+      <span id="filterText"></span>
+      <button type="button" id="clearFilter" class="chip">Show all</button>
+    </div>
+    <section id="pane" class="pane" role="tabpanel"></section>
+  </aside>
+  <button type="button" id="expand" class="glass icon-btn" aria-label="Show the side panel" title="Show panel" hidden>›</button>
+
+  <div id="tools" class="glass">
+    <button type="button" id="heatBtn" class="tool" aria-pressed="false" title="Heatmap of where you took photos">Heatmap</button>
+    <button type="button" id="routeBtn" class="tool" aria-pressed="false" title="Connect the shown photos in time order">Route</button>
+    <button type="button" id="viewBtn" class="tool" title="Open the shown photos as a slideshow">Slideshow</button>
+  </div>
+
+  <footer id="timeline" class="glass">
+    <button type="button" id="play" class="icon-btn" aria-label="Play through time" title="Play through time">▶</button>
+    <div class="tl-body">
+      <div id="bars" class="bars" aria-hidden="true"></div>
+      <div class="ranges">
+        <input type="range" id="from" min="0" max="0" value="0" aria-label="From">
+        <input type="range" id="to" min="0" max="0" value="0" aria-label="Until">
+      </div>
+      <div class="tl-labels"><span id="tlFirst"></span><strong id="tlRange"></strong><span id="tlLast"></span></div>
+    </div>
+  </footer>
+
+  <div id="corner" class="glass" role="status" aria-live="polite" hidden></div>
+  <div id="toast" class="glass" role="status" aria-live="polite" hidden></div>
+
+  <div id="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" hidden>
+    <div class="lb-top">
+      <span id="lbCount"></span>
+      <div class="lb-actions">
+        <button type="button" id="lbFav" class="chip fav-btn" aria-pressed="false" title="Favourite (F)" hidden>☆ Favourite</button>
+        <button type="button" id="lbPlay" class="chip">Slideshow</button>
+        <button type="button" id="lbMap" class="chip">Show on map</button>
+        <button type="button" id="lbClose" class="icon-btn" aria-label="Close">×</button>
+      </div>
+    </div>
+    <button type="button" id="lbPrev" class="lb-nav prev" aria-label="Previous">‹</button>
+    <figure id="lbStage" class="lb-stage"></figure>
+    <button type="button" id="lbNext" class="lb-nav next" aria-label="Next">›</button>
+    <div class="lb-caption">
+      <h2 id="lbTitle"></h2>
+      <p id="lbMeta" class="muted"></p>
+      <div class="caption-box">
+        <textarea id="lbCaption" rows="1" maxlength="500" placeholder="Add a caption" aria-label="Caption" hidden></textarea>
+        <p id="lbCaptionText" class="caption-text" hidden></p>
+        <span id="lbSaved" class="saved" aria-live="polite"></span>
+      </div>
+    </div>
+    <div id="lbStrip" class="lb-strip"></div>
+  </div>
+</body>
+</html>

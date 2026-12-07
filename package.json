@@ -1,0 +1,66 @@
+{
+  "name": "photomaps",
+  "productName": "photomaps",
+  "version": "0.1.0",
+  "description": "A Windows app that puts your photos and videos on a map. Pick a disk, and every photo with a location shows up where it was taken.",
+  "main": "main.js",
+  "private": true,
+  "author": "spuzzelsnest",
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spuzzelsnest/photomaps.git"
+  },
+  "scripts": {
+    "postinstall": "node tools/vendor.js",
+    "start": "electron .",
+    "serve": "node tools/serve.js",
+    "dist": "node tools/vendor.js && electron-builder --win portable --x64",
+    "dist:mac": "node tools/vendor.js && electron-builder --mac dir"
+  },
+  "build": {
+    "appId": "com.github.spuzzelsnest.photomaps",
+    "productName": "photomaps",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "public/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "photomaps-${version}-portable.exe"
+    },
+    "mac": {
+      "target": "dir",
+      "icon": "build/icon.png"
+    }
+  },
+  "devDependencies": {
+    "d3-array": "3.2.5",
+    "d3-geo": "3.1.2",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "leaflet": "1.9.4",
+    "leaflet.heat": "0.2.0",
+    "leaflet.markercluster": "1.5.3",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
+  }
+}
