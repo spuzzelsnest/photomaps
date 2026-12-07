@@ -1,0 +1,16 @@
+# Dependencies and build output
+node_modules/
+dist/
+out/
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# The app's own data (database, picture copies)
+data/
+
+# OS clutter
+.DS_Store
+Thumbs.db
