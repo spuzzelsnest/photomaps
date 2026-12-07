@@ -976,5 +976,12 @@
 	}
 
 	window.photoLibrary = { openSettings, openImport, checkImport, showLoading, emptyReason, dataFolderButton };
+	// The running version next to the name, so it is clear which photomaps this is.
+	fetch('/api/version', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+		const tag = document.getElementById('appVersion');
+		if (!tag || !d || !d.version) return;
+		tag.textContent = `v${d.version}`;
+		tag.title = `photomaps ${d.version}. Settings → Updates checks for a newer one.`;
+	}, () => {});
 	setTimeout(autoCheck, 5000);
 })();

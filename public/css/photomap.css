@@ -74,6 +74,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .brand > div { flex: 1; min-width: 0; }
 .brand h1 { font-size: 17px; letter-spacing: 0.2px; }
 .brand p { font-size: 12px; }
+.app-version { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
 .brand-mark {
   width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
   background: conic-gradient(from 200deg, var(--accent), #ee6f57, #a66cff, var(--accent-2), var(--accent));
