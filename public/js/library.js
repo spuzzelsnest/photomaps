@@ -58,6 +58,9 @@
 
 	// Keyboard focus stays inside an open dialog; Escape closes it.
 	function trapFocus(root, onEscape) {
+		// Move the focus into the dialog once it is on the page, so Escape and Tab work straight away.
+		root.tabIndex = -1;
+		requestAnimationFrame(() => { if (root.isConnected && !root.contains(document.activeElement)) root.focus(); });
 		root.addEventListener('keydown', (e) => {
 			e.stopPropagation();
 			if (e.key === 'Escape' && onEscape) { e.preventDefault(); onEscape(); return; }
