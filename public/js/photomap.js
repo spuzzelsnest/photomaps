@@ -872,13 +872,19 @@
 		if (!state.items.length) {
 			map.setView([30, 10], 3);
 			$('summary').textContent = 'No photos on the map yet.';
+			// Has an import run before? Then say why the map is empty instead of starting over.
+			const last = await fetch('/api/settings', { cache: 'no-cache' })
+				.then((r) => (r.ok ? r.json() : null)).then((d) => d && d.lastImport, () => null);
+			const reason = last && library ? library.emptyReason(last) : '';
 			$('pane').replaceChildren(el('div', { className: 'empty' }, [
+				reason ? el('p', { className: 'empty-reason', textContent: reason }) : null,
 				el('p', { textContent: 'Copy the photos and videos from a disk, and every one with a location shows up here.' }),
 				el('button', { type: 'button', className: 'btn primary', textContent: '＋ Import a disk', on: { click: () => library && library.openImport() } }),
-				el('button', { type: 'button', className: 'btn link', textContent: 'Or choose folders on this computer', on: { click: () => library && library.openSettings() } })
+				el('button', { type: 'button', className: 'btn link', textContent: 'Or choose folders on this computer', on: { click: () => library && library.openSettings() } }),
+				reason && library ? library.dataFolderButton() : null
 			]));
 			// First visit: go straight to importing a disk.
-			if (library) library.openImport({ welcome: true });
+			if (library && !last) library.openImport({ welcome: true });
 			return;
 		}
 		render({ fit: true, fly: true });

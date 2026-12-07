@@ -819,6 +819,9 @@
 				phaseText.textContent = `${numFmt.format(sum.total || 0)} photos and videos on the map, ${numFmt.format(sum.trips || 0)} trips.`;
 				const bits = [];
 				if (sum.copied) bits.push(`${numFmt.format(sum.copied.copied)} copied from the disk${sum.copied.skipped ? ` (${numFmt.format(sum.copied.skipped)} were already there)` : ''}`);
+				const dup = sum.copied && sum.copied.duplicates;
+				if (dup && dup.onDisk) bits.push(`${numFmt.format(dup.onDisk)} duplicate${dup.onDisk === 1 ? '' : 's'} on the disk (see Notes)`);
+				if (dup && dup.alreadyThere) bits.push(`${numFmt.format(dup.alreadyThere)} already on this computer under another name (see Notes)`);
 				if (sum.toolsUpdated && sum.toolsUpdated.length) bits.push(`updated ${sum.toolsUpdated.join(' and ')}`);
 				bits.push(`${numFmt.format(sum.added || 0)} new on the map`);
 				if (sum.removed) bits.push(`${numFmt.format(sum.removed)} taken off the map`);
@@ -826,6 +829,18 @@
 				if (sum.skipped) bits.push(`${numFmt.format(sum.skipped)} could not be read`);
 				if (sum.duplicates) bits.push(`${numFmt.format(sum.duplicates)} exact copies (see Settings)`);
 				count.textContent = bits.join(' · ');
+				if (!sum.total) {
+					// Nothing on the map: say why, and do not go back to the start as if nothing happened.
+					title.textContent = 'No photos on the map';
+					phaseText.textContent = emptyReason(sum.lastImport) || 'The import is done, but none of the photos and videos could be put on the map.';
+					card.classList.add('failed');
+					if (!notes.hidden) notes.open = true;
+					const settingsBtn = el('button', { type: 'button', className: 'btn', textContent: 'Settings', on: { click: () => { closeLoading(); openSettings(); } } });
+					const ok = el('button', { type: 'button', className: 'btn primary', textContent: 'OK', on: { click: () => location.reload() } });
+					actions.replaceChildren(...[time, el('span', { className: 'spacer' }), dataFolderButton(), settingsBtn, ok].filter(Boolean));
+					ok.focus();
+					return;
+				}
 				const show = el('button', { type: 'button', className: 'btn primary', textContent: 'Show the map', on: { click: () => location.reload() } });
 				actions.replaceChildren(time, el('span', { className: 'spacer' }), show);
 				show.focus();
@@ -876,6 +891,35 @@
 		return false;
 	}
 
-	window.photoLibrary = { openSettings, openImport, checkImport, showLoading };
+	// ---------- an empty map: why, and what to do ----------
+
+	// Why the last import put nothing on the map, in one or two sentences.
+	function emptyReason(last) {
+		if (!last) return '';
+		const n = (x) => numFmt.format(x || 0);
+		if (!last.files) return 'No photos or videos were found in the chosen folders.';
+		const parts = [];
+		if (last.unread) {
+			parts.push(`${n(last.unread)} of the ${n(last.files)} photos and videos could not be read. The log in the data folder says more.`);
+		}
+		if (last.noPlace) {
+			parts.push(last.noPlace === last.files
+				? `None of the ${n(last.files)} photos and videos has a location (GPS) in it.`
+				: `${n(last.noPlace)} of the ${n(last.files)} photos and videos have no location (GPS) in them.`);
+			parts.push('Only photos with a location can be shown on the map. On a phone, turn on location in the camera settings.');
+		}
+		return parts.join(' ');
+	}
+
+	// "Open the data folder" (with the log), only in the app: a browser cannot open folders.
+	function dataFolderButton() {
+		if (!native || !native.info || !native.showFolder) return null;
+		return el('button', { type: 'button', className: 'btn', textContent: 'Open the log folder', on: { click: async () => {
+			const info = await native.info();
+			if (info && info.data) native.showFolder(info.data);
+		} } });
+	}
+
+	window.photoLibrary = { openSettings, openImport, checkImport, showLoading, emptyReason, dataFolderButton };
 	setTimeout(autoCheck, 5000);
 })();

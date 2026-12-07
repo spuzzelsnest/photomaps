@@ -104,6 +104,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .pane h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin: 14px 0 8px; }
 .pane h3:first-child { margin-top: 4px; }
 .empty { color: var(--muted); padding: 12px 2px; }
+.empty .empty-reason { color: var(--text, inherit); font-weight: 600; }
 
 /* cards (trips, results) */
 .card {
