@@ -413,6 +413,15 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .dup-group p { font-size: 12px; }
 .dup-group ul { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; }
 .dup-group li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dup-body { margin-top: 10px; }
+.dup-body > p { font-size: 13px; }
+.dup-keep { color: var(--text); }
+.dup-extra { color: var(--muted); }
+.dup-body > .btn { margin-top: 10px; }
+.dup-confirm { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); }
+.dup-confirm ul, .dup-failed { margin: 4px 0 8px; padding-left: 16px; font-size: 12.5px; word-break: break-all; }
+.dup-confirm .row-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.ok-text { color: #7ad69a; font-size: 13px; }
 
 /* folder picker */
 .fp .modal { width: min(560px, 100%); height: min(640px, calc(100dvh - 32px)); }

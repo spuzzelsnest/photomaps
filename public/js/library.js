@@ -307,7 +307,7 @@
 							el('span', { className: 'muted', textContent: 'Makes a copy that plays everywhere. Slow the first time.' })])
 					]),
 				]),
-				duplicatesSection(data.duplicates),
+				welcome ? null : duplicatesSection(close),
 				updatesSection(data, close),
 				error
 			]),
@@ -321,38 +321,93 @@
 		save.focus();
 	}
 
-	// Exact copies: files with the same content hash. Listed so they can be tidied up by hand;
-	// photomaps shows each photo once and never deletes anything.
-	function duplicatesSection(count) {
-		const list = el('div', { className: 'dup-list', hidden: true });
-		const show = el('button', { type: 'button', className: 'btn', textContent: 'Show them' });
-		show.addEventListener('click', async () => {
-			if (!list.hidden) { list.hidden = true; show.textContent = 'Show them'; return; }
-			show.disabled = true;
+	// Duplicates: the photo and video folders checked by content. The extra copies are only moved
+	// (to a _photomaps-duplicates folder) after the list was shown and the move was confirmed.
+	function duplicatesSection(closeSettings) {
+		const body = el('div', { className: 'dup-body' });
+		const check = el('button', { type: 'button', className: 'btn', textContent: 'Check for duplicates' });
+		const intro = el('p', { className: 'muted hint', textContent:
+			'Finds photos and videos that are in your photo and video folders more than once (exactly the same content, also under another name). ' +
+			'Nothing is changed until you confirm.' });
+
+		// Is file inside root? (C:\temp\fototest, not C:\temp\fototest2)
+		const inRoot = (file, root) => file.startsWith(root) && (/[\\/]$/.test(root) || /[\\/]/.test(file.charAt(root.length)));
+		const shortPath = (file, roots) => {
+			const root = roots.find((r) => inRoot(file, r));
+			return root ? file.slice(root.length).replace(/^[\\/]/, '') : file;
+		};
+
+		check.addEventListener('click', async () => {
+			check.disabled = true;
+			check.textContent = 'Checking…';
+			body.replaceChildren(el('p', { className: 'muted', textContent: 'Comparing files of the same size, this can take a minute for a big folder…' }));
 			try {
-				const groups = await api('/api/duplicates');
-				list.replaceChildren(...groups.slice(0, 300).map((group) => el('div', { className: 'dup-group' }, [
-					el('p', { className: 'muted', textContent: `${group.files.length} files, ${bytes(group.size)} each` }),
-					el('ul', {}, group.files.map((f) => el('li', { textContent: f.path, title: f.path })))
+				const r = await post('/api/duplicates/scan');
+				if (!r.groups.length) {
+					body.replaceChildren(el('p', { className: 'ok-text', textContent: `No duplicates: all ${numFmt.format(r.files)} photos and videos are there once.` }));
+					return;
+				}
+				const list = el('div', { className: 'dup-list' }, r.groups.slice(0, 300).map((g) => el('div', { className: 'dup-group' }, [
+					el('p', { className: 'muted', textContent: `${g.extra.length + 1} copies, ${bytes(g.size)} each` }),
+					el('ul', {}, [
+						el('li', { className: 'dup-keep', textContent: `Keep: ${shortPath(g.keep, r.roots)}`, title: g.keep }),
+						...g.extra.map((f) => el('li', { className: 'dup-extra', textContent: `Move: ${shortPath(f, r.roots)}`, title: f }))
+					])
 				])));
-				if (groups.length > 300) list.append(el('p', { className: 'muted', textContent: `And ${numFmt.format(groups.length - 300)} more groups.` }));
-				list.hidden = false;
-				show.textContent = 'Hide';
+				if (r.groups.length > 300) list.append(el('p', { className: 'muted', textContent: `And ${numFmt.format(r.groups.length - 300)} more.` }));
+
+				const move = el('button', { type: 'button', className: 'btn primary', textContent: `Move ${numFmt.format(r.extra)} extra cop${r.extra === 1 ? 'y' : 'ies'} aside…` });
+				// Only the folders that will really get a moved file.
+				const where = r.trashFolders.filter((t, i) => r.groups.some((g) => g.extra.some((f) => inRoot(f, r.roots[i]))));
+				move.addEventListener('click', () => {
+					// Confirm step: says exactly what happens, nothing is deleted.
+					const yes = el('button', { type: 'button', className: 'btn primary', textContent: 'Yes, move them' });
+					const no = el('button', { type: 'button', className: 'btn', textContent: 'Cancel' });
+					const confirmBox = el('div', { className: 'dup-confirm' }, [
+						el('p', { textContent: `${numFmt.format(r.extra)} extra cop${r.extra === 1 ? 'y' : 'ies'} (${bytes(r.bytes)}) will be moved to:` }),
+						el('ul', {}, where.map((w) => el('li', { textContent: w }))),
+						el('p', { className: 'muted hint', textContent: 'The copy marked "Keep" stays where it is. Nothing is deleted: check the moved files, then delete that folder yourself. After moving, the photos are loaded again.' }),
+						el('div', { className: 'row-actions' }, [no, yes])
+					]);
+					no.addEventListener('click', () => { confirmBox.remove(); move.hidden = false; });
+					yes.addEventListener('click', async () => {
+						yes.disabled = true; no.disabled = true;
+						yes.textContent = 'Moving…';
+						try {
+							const done = await post('/api/duplicates/move', { id: r.id });
+							const lines = [el('p', { className: 'ok-text', textContent: `Moved ${numFmt.format(done.moved)} extra cop${done.moved === 1 ? 'y' : 'ies'} to ${done.trashFolders.join(', ') || r.trash}.` })];
+							if (done.failed.length) {
+								lines.push(el('p', { className: 'form-error', textContent: `${done.failed.length} not moved:` }),
+									el('ul', { className: 'dup-failed' }, done.failed.slice(0, 50).map((f) => el('li', { textContent: f }))));
+							}
+							body.replaceChildren(...lines);
+							if (done.import && done.import.state === 'running') {
+								closeSettings();
+								showLoading(done.import);
+							}
+						} catch (err) {
+							confirmBox.replaceChildren(el('p', { className: 'form-error', textContent: err.message }));
+						}
+					});
+					move.hidden = true;
+					move.after(confirmBox);
+					yes.focus();
+				});
+
+				body.replaceChildren(
+					el('p', { textContent: `${numFmt.format(r.extra)} extra cop${r.extra === 1 ? 'y' : 'ies'} of ${numFmt.format(r.groups.length)} photo${r.groups.length === 1 ? '' : 's'} and videos, ${bytes(r.bytes)} in all. ` +
+						'For each, the copy in a named folder (not a date folder) with the original name is kept.' }),
+					list,
+					move
+				);
 			} catch (err) {
-				list.replaceChildren(el('p', { className: 'form-error', textContent: err.message }));
-				list.hidden = false;
+				body.replaceChildren(el('p', { className: 'form-error', textContent: err.message }));
 			} finally {
-				show.disabled = false;
+				check.disabled = false;
+				check.textContent = 'Check again';
 			}
 		});
-		return el('section', { className: 'set-section' }, [
-			el('h3', { textContent: 'Exact copies' }),
-			el('p', { className: 'muted hint', textContent: count
-				? `${numFmt.format(count)} file${count === 1 ? ' is an exact copy' : 's are exact copies'} of another file (same content hash). The map shows each photo once; nothing is deleted.`
-				: 'No exact copies found (files are compared by their content hash).' }),
-			count ? show : null,
-			list
-		]);
+		return el('section', { className: 'set-section' }, [el('h3', { textContent: 'Duplicates' }), intro, check, body]);
 	}
 
 	// ---------- updates ----------
