@@ -62,6 +62,13 @@ name. Only after you confirm are the other copies moved to a `_photomaps-duplica
 the same photo or video folder. Nothing is deleted: look through that folder, then delete it
 yourself.
 
+### Start over
+
+**Settings → Start over** (*Clean up and start over…*) empties photomaps after you confirm: the map,
+trips, favourites, captions, the list of files and their hashes, and the pictures made for the map.
+A copy of the database goes to `photomaps-data\backup\` first. Your photos and videos, and the
+folders in the settings, are not touched. *Import a disk* then opens, as on the first day.
+
 ### A new version
 
 Settings → Updates → *Check for updates*. When there is a new photomaps, **Download it** opens the

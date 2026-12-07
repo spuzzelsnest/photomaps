@@ -572,3 +572,7 @@ body.importing #timeline { left: 324px; }
   #corner { left: 8px; right: 8px; width: auto; bottom: 120px; }
   body.importing #timeline { left: 8px; }
 }
+
+/* Settings → Start over */
+.btn.danger { border-color: rgba(255, 138, 122, 0.5); color: #ff8a7a; }
+.btn.danger:hover { background: rgba(255, 138, 122, 0.12); }

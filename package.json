@@ -1,7 +1,7 @@
 {
   "name": "photomaps",
   "productName": "photomaps",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "A Windows app that puts your photos and videos on a map. Pick a disk, and every photo with a location shows up where it was taken.",
   "main": "main.js",
   "private": true,

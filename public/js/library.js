@@ -308,6 +308,7 @@
 					]),
 				]),
 				welcome ? null : duplicatesSection(close),
+				welcome ? null : startOverSection(),
 				updatesSection(data, close),
 				error
 			]),
@@ -408,6 +409,43 @@
 			}
 		});
 		return el('section', { className: 'set-section' }, [el('h3', { textContent: 'Duplicates' }), intro, check, body]);
+	}
+
+	// ---------- start over ----------
+
+	// Settings → Start over: an empty database, as on the first day. Asks first, says what goes.
+	function startOverSection() {
+		const go = el('button', { type: 'button', className: 'btn danger', textContent: 'Clean up and start over…' });
+		const box = el('div');
+		go.addEventListener('click', () => {
+			const yes = el('button', { type: 'button', className: 'btn danger', textContent: 'Yes, start over' });
+			const no = el('button', { type: 'button', className: 'btn', textContent: 'Cancel' });
+			const confirmBox = el('div', { className: 'dup-confirm' }, [
+				el('p', { textContent: 'This empties photomaps: the map, the trips, the favourites and captions, and the list of files and their hashes. The pictures photomaps made for the map are deleted.' }),
+				el('p', { className: 'muted hint', textContent: 'Your own photos and videos are not touched, and the photo and video folders stay in the settings. A copy of the database is kept in photomaps-data\\backup. Afterwards, Import a disk opens, as on the first day.' }),
+				el('div', { className: 'row-actions' }, [no, yes])
+			]);
+			no.addEventListener('click', () => { box.replaceChildren(); go.hidden = false; });
+			yes.addEventListener('click', async () => {
+				yes.disabled = true; no.disabled = true;
+				yes.textContent = 'Starting over…';
+				try {
+					await post('/api/start-over', { confirm: 'start over' });
+					try { sessionStorage.removeItem('pm-intro'); } catch { /* fine */ }
+					location.reload();
+				} catch (err) {
+					confirmBox.replaceChildren(el('p', { className: 'form-error', textContent: err.message }));
+				}
+			});
+			go.hidden = true;
+			box.replaceChildren(confirmBox);
+			yes.focus();
+		});
+		return el('section', { className: 'set-section' }, [
+			el('h3', { textContent: 'Start over' }),
+			el('p', { className: 'muted hint', textContent: 'Empties the map and its database, ready to start again. Your photos and videos are not touched.' }),
+			go, box
+		]);
 	}
 
 	// ---------- updates ----------
