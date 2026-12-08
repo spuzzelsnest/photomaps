@@ -62,5 +62,8 @@
     "leaflet.markercluster": "1.5.3",
     "topojson-client": "3.1.0",
     "world-atlas": "2.0.2"
+  },
+  "dependencies": {
+    "hash-wasm": "4.13.0"
   }
 }
