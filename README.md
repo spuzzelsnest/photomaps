@@ -62,6 +62,14 @@ name. Only after you confirm are the other copies moved to a `_photomaps-duplica
 the same photo or video folder. Nothing is deleted: look through that folder, then delete it
 yourself.
 
+### A drive that goes away
+
+If a photo folder is on a drive that is not connected when an import starts, nothing is changed.
+If a drive is disconnected during an import (a NAS that drops off the network, a disk that is
+unplugged), the import stops as soon as a file cannot be read and its folder is gone, and the map
+is not changed. The hashes and file information found so far are kept, so the next import goes on
+from there. *Import a disk* stops the same way when the disk or the destination goes away.
+
 ### Start over
 
 **Settings → Start over** (*Clean up and start over…*) empties photomaps after you confirm: the map,
