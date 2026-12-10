@@ -878,13 +878,23 @@
 			const reason = last && library ? library.emptyReason(last) : '';
 			$('pane').replaceChildren(el('div', { className: 'empty' }, [
 				reason ? el('p', { className: 'empty-reason', textContent: reason }) : null,
-				el('p', { textContent: 'Copy the photos and videos from a disk, and every one with a location shows up here.' }),
-				el('button', { type: 'button', className: 'btn primary', textContent: '＋ Import a disk', on: { click: () => library && library.openImport() } }),
-				el('button', { type: 'button', className: 'btn link', textContent: 'Or choose folders on this computer', on: { click: () => library && library.openSettings() } }),
+				// The Windows app starts from a disk; the server (a Mac, a NAS) usually from folders it can already see.
+				...(window.photomaps ? [
+					el('p', { textContent: 'Copy the photos and videos from a disk, and every one with a location shows up here.' }),
+					el('button', { type: 'button', className: 'btn primary', textContent: '＋ Import a disk', on: { click: () => library && library.openImport() } }),
+					el('button', { type: 'button', className: 'btn link', textContent: 'Or choose folders on this computer', on: { click: () => library && library.openSettings() } })
+				] : [
+					el('p', { textContent: 'Choose the folders with your photos and videos, and they show up here.' }),
+					el('button', { type: 'button', className: 'btn primary', textContent: 'Choose folders', on: { click: () => library && library.openSettings() } }),
+					el('button', { type: 'button', className: 'btn link', textContent: 'Or import a disk', on: { click: () => library && library.openImport() } })
+				]),
 				reason && library ? library.dataFolderButton() : null
 			]));
-			// First visit: go straight to importing a disk.
-			if (library && !last) library.openImport({ welcome: true });
+			// First visit: straight to importing a disk (Windows app) or to choosing folders (server).
+			if (library && !last) {
+				if (window.photomaps) library.openImport({ welcome: true });
+				else library.openSettings({ welcome: true });
+			}
 			return;
 		}
 		render({ fit: true, fly: true });

@@ -203,7 +203,7 @@
 					el('h2', { textContent: 'Settings' }),
 					el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Close', textContent: '×', on: { click: close } })
 				]),
-				el('p', { textContent: err.message })
+				el('p', { textContent: err.status === 403 ? 'Settings can only be changed on the computer that runs photomaps. Open it there, at localhost.' : err.message })
 			);
 			return;
 		}
@@ -244,6 +244,15 @@
 		}
 
 		const videoCopies = el('input', { type: 'checkbox', checked: data.videoCopies, id: 'setVideoCopies' });
+		const sortMedia = el('input', { type: 'checkbox', checked: data.sortMedia, id: 'setSortMedia' });
+		// Sharing on the home network: only for the server (node server.js), not in the Windows app.
+		const server = data.kind === 'server';
+		const share = el('input', { type: 'checkbox', checked: data.host === '0.0.0.0', id: 'setShare' });
+		const port = el('input', { type: 'number', min: 1024, max: 65535, value: data.port, id: 'setPort', className: 'port' });
+		const restartNote = el('p', { className: 'muted hint', hidden: true, textContent: 'Restart photomaps to use the new sharing settings (see the README).' });
+		const showRestart = () => { restartNote.hidden = share.checked === (data.listening.host === '0.0.0.0') && Number(port.value) === data.listening.port; };
+		share.addEventListener('change', showRestart);
+		port.addEventListener('input', showRestart);
 
 		const save = el('button', { type: 'button', className: 'btn primary', textContent: 'Save and load photos' });
 		const reload = el('button', { type: 'button', className: 'btn', textContent: 'Look for new photos', title: 'Load the folders again without changing them' });
@@ -265,7 +274,9 @@
 		const values = () => ({
 			photosDirs: folders.photos,
 			videosDirs: folders.videos,
-			videoCopies: videoCopies.checked
+			videoCopies: videoCopies.checked,
+			sortMedia: sortMedia.checked,
+			...(server ? { shareOnNetwork: share.checked, port: Number(port.value) } : {})
 		});
 		save.addEventListener('click', () => {
 			if (!folders.photos.length && !folders.videos.length) {
@@ -286,7 +297,7 @@
 				el('div', {}, [
 					el('h2', { textContent: welcome ? 'Welcome to photomaps' : 'Settings' }),
 					el('p', { className: 'muted', textContent: welcome
-						? 'Choose the folders on this computer with your photos and videos. Every photo with a location is put on the map. Your files are only read, never changed.'
+						? 'Choose the folders with your photos and videos. Every photo with a location is put on the map. Your files are only read, never changed.'
 						: library })
 				]),
 				welcome ? null : el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Close', textContent: '×', on: { click: close } })
@@ -294,21 +305,37 @@
 			el('div', { className: 'modal-body' }, [
 				welcome ? null : el('section', { className: 'set-section' }, [
 					el('h3', { textContent: 'From a disk' }),
-					el('p', { className: 'muted hint', textContent: 'Photos and videos on a disk, USB stick or memory card are copied to this computer first, then put on the map.' }),
+					el('p', { className: 'muted hint', textContent: 'Photos and videos on a disk, USB stick or memory card are copied to your photo and video folders first, by year and month if you like, then put on the map.' }),
 					el('button', { type: 'button', className: 'btn', textContent: '＋ Import a disk…', on: { click: () => { close(); openImport(); } } })
 				]),
-				folderList('photos', 'Photo folders', 'Folders on this computer; folders inside them are included too.'),
+				folderList('photos', 'Photo folders', 'Folders inside them are included too.'),
 				folderList('videos', 'Video folders', 'Videos with a location show on the map as well.'),
 				el('section', { className: 'set-section' }, [
 					el('h3', { textContent: 'Videos' }),
 					el('label', { className: 'switch', htmlFor: 'setVideoCopies' }, [
 						videoCopies,
-						el('span', {}, [el('b', { textContent: 'Make videos playable in the app' }),
+						el('span', {}, [el('b', { textContent: 'Make videos playable' }),
 							el('span', { className: 'muted', textContent: 'Makes a copy that plays everywhere. Slow the first time.' })])
 					]),
+					el('label', { className: 'switch', htmlFor: 'setSortMedia' }, [
+						sortMedia,
+						el('span', {}, [el('b', { textContent: 'Move videos and photos to their own folder' }),
+							el('span', { className: 'muted', textContent: 'A video in a photo folder goes to the same subfolder of the video folder (Photos/2026/Munich → Videos/2026/Munich), and the other way round. Nothing is overwritten; Live Photos stay together. The first photo folder goes with the first video folder.' })])
+					])
 				]),
-				welcome ? null : duplicatesSection(close),
-				welcome ? null : startOverSection(),
+				server && !welcome ? el('section', { className: 'set-section' }, [
+					el('h3', { textContent: 'Sharing' }),
+					el('label', { className: 'switch', htmlFor: 'setShare' }, [
+						share,
+						el('span', {}, [el('b', { textContent: 'Share on my home network' }),
+							el('span', { className: 'muted', textContent: 'Lets phones and other computers at home open the map. There is no password, so only on a network you trust.' })])
+					]),
+					el('label', { className: 'inline', htmlFor: 'setPort' }, [el('span', { textContent: 'Port' }), port]),
+					restartNote
+				]) : null,
+				welcome ? null : duplicatesSection(data.duplicates, close),
+				// Right after a Start over the welcome screen shows, so the undo is offered there too.
+				welcome && !(data.startOver && data.startOver.last) ? null : startOverSection(data, close),
 				updatesSection(data, close),
 				error
 			]),
@@ -324,24 +351,28 @@
 
 	// Duplicates: the photo and video folders checked by content. The extra copies are only moved
 	// (to a _photomaps-duplicates folder) after the list was shown and the move was confirmed.
-	function duplicatesSection(closeSettings) {
+	function duplicatesSection(count, closeSettings) {
 		const body = el('div', { className: 'dup-body' });
 		const check = el('button', { type: 'button', className: 'btn', textContent: 'Check for duplicates' });
-		const intro = el('p', { className: 'muted hint', textContent:
-			'Finds photos and videos that are in your photo and video folders more than once (exactly the same content, also under another name). ' +
-			'Nothing is changed until you confirm.' });
+		const intro = el('p', { className: 'muted hint', textContent: (count
+			? `${numFmt.format(count)} file${count === 1 ? ' is an exact copy' : 's are exact copies'} of another file (the same content hash, also under another name). `
+			: 'No exact copies were found by the last import (files are compared by their content hash). ') +
+			'The map shows each photo once. Nothing is changed until you confirm.' });
 
 		// Is file inside root? (C:\temp\fototest, not C:\temp\fototest2)
 		const inRoot = (file, root) => file.startsWith(root) && (/[\\/]$/.test(root) || /[\\/]/.test(file.charAt(root.length)));
+		// Shown from the photo or video folder's own name on (pix/2026/..., vids/2026/...).
 		const shortPath = (file, roots) => {
 			const root = roots.find((r) => inRoot(file, r));
-			return root ? file.slice(root.length).replace(/^[\\/]/, '') : file;
+			if (!root) return file;
+			const parent = root.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '');
+			return file.slice(parent.length).replace(/^[\\/]/, '');
 		};
 
 		check.addEventListener('click', async () => {
 			check.disabled = true;
 			check.textContent = 'Checking…';
-			body.replaceChildren(el('p', { className: 'muted', textContent: 'Comparing files of the same size, this can take a minute for a big folder…' }));
+			body.replaceChildren(el('p', { className: 'muted', textContent: 'Looking up the copies the last import found…' }));
 			try {
 				const r = await post('/api/duplicates/scan');
 				if (!r.groups.length) {
@@ -355,7 +386,7 @@
 						...g.extra.map((f) => el('li', { className: 'dup-extra', textContent: `Move: ${shortPath(f, r.roots)}`, title: f }))
 					])
 				])));
-				if (r.groups.length > 300) list.append(el('p', { className: 'muted', textContent: `And ${numFmt.format(r.groups.length - 300)} more.` }));
+				if (r.groups.length > 300) list.append(el('p', { className: 'muted', textContent: `And ${numFmt.format(r.groups.length - 300)} more: npm run duplicates lists them all.` }));
 
 				const move = el('button', { type: 'button', className: 'btn primary', textContent: `Move ${numFmt.format(r.extra)} extra cop${r.extra === 1 ? 'y' : 'ies'} aside…` });
 				// Only the folders that will really get a moved file.
@@ -367,7 +398,7 @@
 					const confirmBox = el('div', { className: 'dup-confirm' }, [
 						el('p', { textContent: `${numFmt.format(r.extra)} extra cop${r.extra === 1 ? 'y' : 'ies'} (${bytes(r.bytes)}) will be moved to:` }),
 						el('ul', {}, where.map((w) => el('li', { textContent: w }))),
-						el('p', { className: 'muted hint', textContent: 'The copy marked "Keep" stays where it is. Nothing is deleted: check the moved files, then delete that folder yourself. After moving, the photos are loaded again.' }),
+						el('p', { className: 'muted hint', textContent: 'Each copy is checked again first and only moved when it is still exactly the same as the one marked "Keep", which stays where it is. Nothing is deleted: check the moved files, then delete that folder yourself. Every move is listed in data/moves.tsv. After moving, the photos are loaded again.' }),
 						el('div', { className: 'row-actions' }, [no, yes])
 					]);
 					no.addEventListener('click', () => { confirmBox.remove(); move.hidden = false; });
@@ -397,7 +428,7 @@
 
 				body.replaceChildren(
 					el('p', { textContent: `${numFmt.format(r.extra)} extra cop${r.extra === 1 ? 'y' : 'ies'} of ${numFmt.format(r.groups.length)} photo${r.groups.length === 1 ? '' : 's'} and videos, ${bytes(r.bytes)} in all. ` +
-						'For each, the copy in a named folder (not a date folder) with the original name is kept.' }),
+						'For each, half of a Live Photo is kept, then the copy in a named folder (not a date folder, nor dubbels or _Outs) with the original name.' }),
 					list,
 					move
 				);
@@ -413,21 +444,28 @@
 
 	// ---------- start over ----------
 
-	// Settings → Start over: an empty database, as on the first day. Asks first, says what goes.
-	function startOverSection() {
-		const go = el('button', { type: 'button', className: 'btn danger', textContent: 'Clean up and start over…' });
+	// Settings → Start over: an empty database, as on the first day. Says what goes, needs
+	// "start over" typed to go ahead, and can be undone from the backup it makes.
+	function startOverSection(data, closeSettings) {
+		const so = data.startOver || {};
 		const box = el('div');
+		const items = data.items || 0;
+		const empty = !items && !so.files;
+		const go = el('button', { type: 'button', className: 'btn danger', textContent: 'Clean up and start over…', disabled: empty });
 		go.addEventListener('click', () => {
-			const yes = el('button', { type: 'button', className: 'btn danger', textContent: 'Yes, start over' });
+			const typed = el('input', { type: 'text', id: 'startOverTyped', autocomplete: 'off', spellcheck: false, placeholder: 'start over' });
+			const yes = el('button', { type: 'button', className: 'btn danger', textContent: 'Start over', disabled: true });
 			const no = el('button', { type: 'button', className: 'btn', textContent: 'Cancel' });
+			typed.addEventListener('input', () => { yes.disabled = typed.value.trim().toLowerCase() !== 'start over'; });
 			const confirmBox = el('div', { className: 'dup-confirm' }, [
-				el('p', { textContent: 'This empties photomaps: the map, the trips, the favourites and captions, and the list of files and their hashes. The pictures photomaps made for the map are deleted.' }),
-				el('p', { className: 'muted hint', textContent: 'Your own photos and videos are not touched, and the photo and video folders stay in the settings. A copy of the database is kept in photomaps-data\\backup. Afterwards, Import a disk opens, as on the first day.' }),
+				el('p', { textContent: `This takes ${items ? `all ${numFmt.format(items)} photos and videos` : 'everything'} off the map, with the trips, favourites and captions, and forgets the list of files and their hashes. The pictures photomaps made for the map are deleted.` }),
+				el('p', { className: 'muted hint', textContent: `Your own photos and videos are not touched, and the folders stay in the settings. A backup of the database goes to ${so.backupDir || 'the backup folder'}, and it can be put back from here. Loading everything again reads every file once more: on a NAS that takes hours.` }),
+				el('label', { className: 'inline', htmlFor: 'startOverTyped' }, [el('span', { textContent: 'Type start over to confirm' }), typed]),
 				el('div', { className: 'row-actions' }, [no, yes])
 			]);
 			no.addEventListener('click', () => { box.replaceChildren(); go.hidden = false; });
 			yes.addEventListener('click', async () => {
-				yes.disabled = true; no.disabled = true;
+				yes.disabled = true; no.disabled = true; typed.disabled = true;
 				yes.textContent = 'Starting over…';
 				try {
 					await post('/api/start-over', { confirm: 'start over' });
@@ -439,18 +477,56 @@
 			});
 			go.hidden = true;
 			box.replaceChildren(confirmBox);
-			yes.focus();
+			typed.focus();
 		});
+
+		// Undo: the newest Start over backup with photos in it.
+		let restore = null;
+		if (so.last) {
+			const when = dateFmt.format(new Date(so.last.at));
+			const put = el('button', { type: 'button', className: 'btn', textContent: 'Restore…' });
+			const restoreBox = el('div');
+			put.addEventListener('click', () => {
+				const yes = el('button', { type: 'button', className: 'btn primary', textContent: 'Yes, restore' });
+				const no = el('button', { type: 'button', className: 'btn', textContent: 'Cancel' });
+				const confirmBox = el('div', { className: 'dup-confirm' }, [
+					el('p', { textContent: `The map goes back to how it was on ${when}: ${numFmt.format(so.last.items)} photos and videos, with their favourites and captions.${items ? ` The ${numFmt.format(items)} on the map now are kept in a backup first.` : ''}` }),
+					el('p', { className: 'muted hint', textContent: 'Then the photos are loaded, to make the pictures for the map again and to add what changed in your folders since.' }),
+					el('div', { className: 'row-actions' }, [no, yes])
+				]);
+				no.addEventListener('click', () => { restoreBox.replaceChildren(); put.hidden = false; });
+				yes.addEventListener('click', async () => {
+					yes.disabled = true; no.disabled = true;
+					yes.textContent = 'Restoring…';
+					try {
+						const result = await post('/api/start-over/restore', { name: so.last.name, confirm: 'restore' });
+						closeSettings();
+						showLoading(result.import);
+					} catch (err) {
+						confirmBox.replaceChildren(el('p', { className: 'form-error', textContent: err.message }));
+					}
+				});
+				put.hidden = true;
+				restoreBox.replaceChildren(confirmBox);
+			});
+			restore = el('div', {}, [
+				el('p', { className: 'muted hint', textContent: `Undo the last start over: put back the ${numFmt.format(so.last.items)} photos and videos from ${when}.` }),
+				put, restoreBox
+			]);
+		}
+
 		return el('section', { className: 'set-section' }, [
 			el('h3', { textContent: 'Start over' }),
-			el('p', { className: 'muted hint', textContent: 'Empties the map and its database, ready to start again. Your photos and videos are not touched.' }),
-			go, box
+			el('p', { className: 'muted hint', textContent: empty
+				? 'photomaps is empty: there is nothing to clean up.'
+				: 'Empties the map and its database, ready to load your photos from the start. Your photos and videos are not touched.' }),
+			go, box, restore
 		]);
 	}
 
 	// ---------- updates ----------
 
-	// Settings → Updates: photomaps itself (a new .exe on GitHub) and the photo tools.
+	// Settings → Updates: photomaps itself (a new .exe on GitHub, or a git pull for the server) and the photo tools.
 	function updatesSection(data, closeSettings) {
 		const body = el('div', { className: 'updates' });
 		const check = el('button', { type: 'button', className: 'btn', textContent: 'Check for updates' });
@@ -494,7 +570,9 @@
 				el('span', { className: 'muted', textContent: ` (you have ${app.current}). ` }),
 				native ? el('button', { type: 'button', className: 'btn primary small', textContent: 'Download it', on: { click: () => native.openRelease(app.download || app.url) } }) : null
 			]));
-			rows.push(el('p', { className: 'muted hint', textContent: 'Close photomaps, and put the new .exe in place of the old one. The photos, favourites and captions stay.' }));
+			rows.push(el('p', { className: 'muted hint', textContent: native
+				? 'Close photomaps, and put the new .exe in place of the old one. The photos, favourites and captions stay.'
+				: 'In the photomaps folder: git pull, then restart photomaps (see the README). The photos, favourites and captions stay.' }));
 		} else rows.push(el('p', { className: 'muted', textContent: `photomaps ${app.current} is the newest version.` }));
 
 		const t = u.tools || {};
@@ -764,7 +842,7 @@
 	const EARLY_AFTER = 'read';
 	let earlyDone = null;   // the import (its start time) that already went to the corner
 
-	const ORDER = ['tools', 'copy', 'find', 'read', 'hash', 'pictures', 'videos', 'places', 'save'];
+	const ORDER = ['tools', 'copy', 'find', 'sort', 'read', 'hash', 'dates', 'pictures', 'videos', 'places', 'save'];
 	function pastChecks(s) {
 		return s.state === 'running' && ORDER.indexOf(s.phase) > ORDER.indexOf(EARLY_AFTER);
 	}
@@ -917,6 +995,7 @@
 				if (dup && dup.alreadyThere) bits.push(`${numFmt.format(dup.alreadyThere)} already in the destination under another name, not copied (see Notes)`);
 				if (sum.toolsUpdated && sum.toolsUpdated.length) bits.push(`updated ${sum.toolsUpdated.join(' and ')}`);
 				bits.push(`${numFmt.format(sum.added || 0)} new on the map`);
+				if (sum.moved) bits.push(`${numFmt.format(sum.moved)} moved to their own folder`);
 				if (sum.removed) bits.push(`${numFmt.format(sum.removed)} taken off the map`);
 				if (sum.recognised) bits.push(`${numFmt.format(sum.recognised)} found again at a new place`);
 				if (sum.skipped) bits.push(`${numFmt.format(sum.skipped)} could not be read`);
@@ -993,7 +1072,7 @@
 		if (!last.files) return 'No photos or videos were found in the chosen folders.';
 		const parts = [];
 		if (last.unread) {
-			parts.push(`${n(last.unread)} of the ${n(last.files)} photos and videos could not be read. The log in the data folder says more.`);
+			parts.push(`${n(last.unread)} of the ${n(last.files)} photos and videos could not be read. ${native ? 'The log in the data folder says more.' : 'The notes of the import say more.'}`);
 		}
 		if (last.noPlace) {
 			parts.push(last.noPlace === last.files

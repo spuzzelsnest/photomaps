@@ -10,9 +10,12 @@ out/
 
 # The app's own data (database, picture copies)
 data/
+# HTTPS certificate of the server (npm run cert)
+cert/
+# Node.js installed by install.sh
+runtime/
 
 # OS clutter
 .DS_Store
 Thumbs.db
 .claude/
-public/vendor/
