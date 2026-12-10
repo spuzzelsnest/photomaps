@@ -1,20 +1,29 @@
 {
   "name": "photomaps",
   "productName": "photomaps",
-  "version": "0.2.4",
-  "description": "A Windows app that puts your photos and videos on a map. Pick a disk, and every photo with a location shows up where it was taken.",
+  "version": "3.0.0",
+  "description": "Puts your own photos and videos on a map: a Windows app, or a small server for a Mac, Linux or a NAS. Every photo with a location shows up where it was taken.",
   "main": "main.js",
   "private": true,
   "author": "spuzzelsnest",
   "license": "ISC",
+  "engines": {
+    "node": ">=22.13"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/spuzzelsnest/photomaps.git"
   },
   "scripts": {
     "postinstall": "node tools/vendor.js",
-    "start": "electron .",
+    "start": "node server.js",
+    "app": "electron .",
     "serve": "node tools/serve.js",
+    "import": "node tools/import.js",
+    "cert": "bash bin/make-cert.sh",
+    "duplicates": "node tools/duplicates.js",
+    "import-hashes": "node tools/import-hashes.js",
+    "short-extensions": "node tools/short-extensions.js",
     "dist": "node tools/vendor.js && electron-builder --win portable --x64",
     "dist:mac": "node tools/vendor.js && electron-builder --mac dir"
   },
@@ -62,8 +71,5 @@
     "leaflet.markercluster": "1.5.3",
     "topojson-client": "3.1.0",
     "world-atlas": "2.0.2"
-  },
-  "dependencies": {
-    "hash-wasm": "4.13.0"
   }
 }
