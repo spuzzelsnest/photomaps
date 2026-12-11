@@ -351,13 +351,14 @@
 
 	// Duplicates: the photo and video folders checked by content. The extra copies are only moved
 	// (to a _photomaps-duplicates folder) after the list was shown and the move was confirmed.
+	const RECHECK = 'photomaps-check-duplicates';
 	function duplicatesSection(count, closeSettings) {
 		const body = el('div', { className: 'dup-body' });
 		const check = el('button', { type: 'button', className: 'btn', textContent: 'Check for duplicates' });
 		const intro = el('p', { className: 'muted hint', textContent: (count
 			? `${numFmt.format(count)} file${count === 1 ? ' is an exact copy' : 's are exact copies'} of another file (the same content hash, also under another name). `
 			: 'No exact copies were found by the last import (files are compared by their content hash). ') +
-			'The map shows each photo once. Nothing is changed until you confirm.' });
+			'If the folders changed since then, the photos are loaded first. Nothing is changed until you confirm.' });
 
 		// Is file inside root? (C:\temp\fototest, not C:\temp\fototest2)
 		const inRoot = (file, root) => file.startsWith(root) && (/[\\/]$/.test(root) || /[\\/]/.test(file.charAt(root.length)));
@@ -369,12 +370,20 @@
 			return file.slice(parent.length).replace(/^[\\/]/, '');
 		};
 
+		let afterLoad = false;
 		check.addEventListener('click', async () => {
 			check.disabled = true;
 			check.textContent = 'Checking…';
-			body.replaceChildren(el('p', { className: 'muted', textContent: 'Looking up the copies the last import found…' }));
+			body.replaceChildren(el('p', { className: 'muted', textContent: afterLoad ? 'Looking up the copies…' : 'Checking whether the folders changed since the last load…' }));
 			try {
-				const r = await post('/api/duplicates/scan');
+				const r = await post('/api/duplicates/scan', { afterLoad });
+				if (r.import) {
+					// Folders changed since the last load: load the photos, then come back and check.
+					try { sessionStorage.setItem(RECHECK, '1'); } catch {}
+					closeSettings();
+					showLoading(r.import);
+					return;
+				}
 				if (!r.groups.length) {
 					body.replaceChildren(el('p', { className: 'ok-text', textContent: `No duplicates: all ${numFmt.format(r.files)} photos and videos are there once.` }));
 					return;
@@ -437,9 +446,18 @@
 			} finally {
 				check.disabled = false;
 				check.textContent = 'Check again';
+				afterLoad = false;
 			}
 		});
-		return el('section', { className: 'set-section' }, [el('h3', { textContent: 'Duplicates' }), intro, check, body]);
+		const section = el('section', { className: 'set-section' }, [el('h3', { textContent: 'Duplicates' }), intro, check, body]);
+		// Back after the load that a check started: check straight away, without loading again.
+		let recheck = false;
+		try { recheck = sessionStorage.getItem(RECHECK) === '1'; sessionStorage.removeItem(RECHECK); } catch {}
+		if (recheck) {
+			afterLoad = true;
+			requestAnimationFrame(() => { section.scrollIntoView({ block: 'start' }); check.click(); });
+		}
+		return section;
 	}
 
 	// ---------- start over ----------
@@ -1093,6 +1111,11 @@
 	}
 
 	window.photoLibrary = { openSettings, openImport, checkImport, showLoading, emptyReason, dataFolderButton };
+
+	// A duplicates check loaded the photos first: open Settings again to finish the check.
+	try {
+		if (sessionStorage.getItem(RECHECK) === '1') window.addEventListener('load', () => setTimeout(() => openSettings(), 600));
+	} catch {}
 	// The running version next to the name, so it is clear which photomaps this is.
 	fetch('/api/version', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
 		const tag = document.getElementById('appVersion');
