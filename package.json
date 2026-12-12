@@ -1,7 +1,7 @@
 {
   "name": "photomaps",
   "productName": "photomaps",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Puts your own photos and videos on a map: a Windows app, or a small server for a Mac, Linux or a NAS. Every photo with a location shows up where it was taken.",
   "main": "main.js",
   "private": true,

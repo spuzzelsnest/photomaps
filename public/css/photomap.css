@@ -360,6 +360,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .set-section:first-child { border-top: 0; padding-top: 4px; }
 .set-section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
 .hint { font-size: 12.5px; margin: 2px 0 10px; }
+.warn-text { display: block; color: #f0b45a; font-size: 12px; }
 .folder-list { display: grid; gap: 6px; }
 .folder-row {
   display: flex; align-items: center; gap: 10px;

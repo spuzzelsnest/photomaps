@@ -11,6 +11,16 @@
 	const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 	const monthFmt = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' });
 	const numFmt = new Intl.NumberFormat('en-GB');
+	// "1 trip", "2 trips"
+	const plural = (n, one, many = `${one}s`) => `${numFmt.format(n)} ${n === 1 ? one : many}`;
+	// "8 photos", "7 photos and 1 video", "1 video": photos and videos counted apart.
+	const mediaCount = (items) => {
+		const videos = items.filter((i) => i.type === 'video').length;
+		const photos = items.length - videos;
+		if (!videos) return plural(photos, 'photo');
+		if (!photos) return plural(videos, 'video');
+		return `${plural(photos, 'photo')} and ${plural(videos, 'video')}`;
+	};
 
 	const state = {
 		items: [],
@@ -152,7 +162,7 @@
 		const shown = state.visible.length;
 		const countries = new Set(state.items.map((i) => i.country).filter(Boolean)).size;
 		$('summary').textContent = shown === total
-			? `${numFmt.format(total)} photos · ${countries} countries · ${state.trips.length} trips`
+			? `${mediaCount(state.items)} · ${plural(countries, 'country', 'countries')} · ${plural(state.trips.length, 'trip')}`
 			: `${numFmt.format(shown)} of ${numFmt.format(total)} shown`;
 		$('tlFirst').textContent = monthLabel(state.months[0]);
 		$('tlLast').textContent = monthLabel(state.months[state.months.length - 1]);
@@ -400,7 +410,7 @@
 				el('div', {}, [
 					el('strong', { textContent: trip.name }),
 					el('span', { textContent: `${dateFmt.format(new Date(trip.start.slice(0, 10)))} · ${days} day${days > 1 ? 's' : ''}` }),
-					el('span', { textContent: `${trip.countries.join(', ')} · ${numFmt.format(trip.count)} photos` })
+					el('span', { textContent: `${trip.countries.join(', ')} · ${mediaCount(state.items.filter((i) => i.trip === trip.id))}` })
 				])
 			]));
 		}
@@ -510,7 +520,9 @@
 		const places = count('place');
 		const years = count('year').sort((a, b) => a[0] - b[0]);
 		const codes = new Map(items.map((i) => [i.country, i.countryCode]));
-		const kpi = (n, label) => el('div', { className: 'kpi' }, [el('b', { textContent: numFmt.format(n) }), el('span', { textContent: label })]);
+		// The label is plural ("photos"); one of a kind drops the s ("1 trip", "1 country").
+		const kpi = (n, label) => el('div', { className: 'kpi' }, [el('b', { textContent: numFmt.format(n) }),
+			el('span', { textContent: n === 1 ? label.replace(/ies$/, 'y').replace(/s$/, '') : label })]);
 		const first = items.find((i) => i.taken);
 		const last = [...items].reverse().find((i) => i.taken);
 		return [

@@ -18,11 +18,37 @@ const dataDir = process.env.PHOTOMAPS_DATA || (portableDir
 	: path.join(app.getPath('userData'), 'data'));
 process.env.PHOTOMAPS_DATA = dataDir;
 process.env.PHOTOMAPS_VERSION = app.getVersion();
-for (const [key, name] of [['PHOTOMAPS_PICTURES', 'pictures'], ['PHOTOMAPS_VIDEOS', 'videos']]) {
-	try { process.env[key] = app.getPath(name); } catch { /* not known on this system */ }
+// Windows' Pictures and Videos folders, but not when OneDrive has taken them over: then every copy
+// would be uploaded. Then the Pictures and Videos folders in the user's own folder are used.
+const oneDriveRoots = ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']
+	.map((name) => process.env[name]).filter(Boolean).map((dir) => path.resolve(dir));
+const inOneDrive = (dir) => oneDriveRoots.some((root) => {
+	const a = path.resolve(dir).toLowerCase();
+	const b = root.toLowerCase();
+	return a === b || a.startsWith(b + path.sep);
+});
+process.env.PHOTOMAPS_ONEDRIVE = oneDriveRoots.join(path.delimiter);
+for (const [key, name, folder] of [['PHOTOMAPS_PICTURES', 'pictures', 'Pictures'], ['PHOTOMAPS_VIDEOS', 'videos', 'Videos']]) {
+	try {
+		const known = app.getPath(name);
+		process.env[key] = inOneDrive(known) ? path.join(app.getPath('home'), folder) : known;
+	} catch { /* not known on this system */ }
 }
 // Portable: keep Chromium's own files (cache, local storage) next to the data too.
 if (portableDir) app.setPath('userData', path.join(dataDir, 'app'));
+
+// The folder itself, or the nearest folder above it that exists (a destination that is not made yet),
+// so the picker opens there and not in whatever folder Windows remembers.
+function nearestFolder(dir) {
+	if (!dir) return undefined;
+	let at = path.resolve(String(dir));
+	for (;;) {
+		try { if (fs.statSync(at).isDirectory()) return at; } catch { /* not there */ }
+		const up = path.dirname(at);
+		if (up === at) return undefined;
+		at = up;
+	}
+}
 
 // A log file in the data folder, for when something needs looking into (kept under 2 MB).
 function setUpLog() {
@@ -59,7 +85,7 @@ if (!app.requestSingleInstanceLock()) {
 	ipcMain.handle('pick-folder', async (event, { title, defaultPath } = {}) => {
 		const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
 			title: String(title || 'Choose a folder'),
-			defaultPath: defaultPath && fs.existsSync(String(defaultPath)) ? String(defaultPath) : undefined,
+			defaultPath: nearestFolder(defaultPath),
 			properties: ['openDirectory', 'createDirectory', 'dontAddToRecent']
 		});
 		return result.canceled || !result.filePaths.length ? null : result.filePaths[0];

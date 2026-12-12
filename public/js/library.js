@@ -352,6 +352,7 @@
 	// Duplicates: the photo and video folders checked by content. The extra copies are only moved
 	// (to a _photomaps-duplicates folder) after the list was shown and the move was confirmed.
 	const RECHECK = 'photomaps-check-duplicates';
+	const LAST_DISK = 'photomaps-last-disk-folder';
 	function duplicatesSection(count, closeSettings) {
 		const body = el('div', { className: 'dup-body' });
 		const check = el('button', { type: 'button', className: 'btn', textContent: 'Check for duplicates' });
@@ -688,6 +689,12 @@
 
 		const sources = [];
 		const dest = { photos: data.photoDest, videos: data.videoDest };
+		// A folder that OneDrive syncs: the copies get uploaded. Said under the folder, not stopped.
+		const oneDrive = (data.oneDrive || []).map((d) => d.toLowerCase().replace(/[\\/]+$/, ''));
+		const inOneDrive = (dir) => {
+			const d = String(dir || '').toLowerCase();
+			return oneDrive.some((root) => d === root || d.startsWith(root + '\\') || d.startsWith(root + '/'));
+		};
 		const error = el('p', { className: 'form-error', role: 'alert', hidden: true });
 		const go = el('button', { type: 'button', className: 'btn primary', textContent: 'Copy and show on the map', disabled: true });
 		const byDate = el('input', { type: 'checkbox', checked: data.byDate !== false, id: 'impByDate' });
@@ -710,8 +717,12 @@
 		};
 
 		async function addSource() {
-			const dir = await pickFolder(sources.length ? sources[sources.length - 1].path : undefined, 'Choose the disk (or folder) with the photos and videos');
+			// Opens where the last disk was chosen (the folder above it), not in Downloads.
+			let start = sources.length ? sources[sources.length - 1].path : undefined;
+			if (!start) { try { start = localStorage.getItem(LAST_DISK) || undefined; } catch {} }
+			const dir = await pickFolder(start, 'Choose the disk (or folder) with the photos and videos');
 			if (!dir || sources.some((s) => s.path === dir)) return;
+			try { localStorage.setItem(LAST_DISK, dir.replace(/[\\/][^\\/]+[\\/]?$/, '').replace(/^([A-Za-z]:)$/, '$1\\') || dir); } catch {}
 			const src = { path: dir, count: '' };
 			sources.push(src);
 			drawSources();
@@ -731,7 +742,11 @@
 			const row = el('div', { className: 'folder-row dest' });
 			const draw = () => row.replaceChildren(
 				el('span', { className: 'fp-icon folder', ariaHidden: 'true' }),
-				el('span', { className: 'folder-path', title: dest[kind] }, [el('b', { textContent: label }), el('small', { className: 'muted', textContent: dest[kind] })]),
+				el('span', { className: 'folder-path', title: dest[kind] }, [
+					el('b', { textContent: label }),
+					el('small', { className: 'muted', textContent: dest[kind] }),
+					inOneDrive(dest[kind]) ? el('small', { className: 'warn-text', textContent: 'OneDrive syncs this folder, so every copy is uploaded too.' }) : null
+				]),
 				el('button', { type: 'button', className: 'btn small', textContent: 'Change…', on: { click: async () => {
 					const dir = await pickFolder(dest[kind], `Where should the ${kind} go?`);
 					if (dir) { dest[kind] = dir; draw(); }
@@ -1005,7 +1020,8 @@
 				title.textContent = 'All done';
 				hide.hidden = true;
 				bar.style.width = '100%';
-				phaseText.textContent = `${numFmt.format(sum.total || 0)} photos and videos on the map, ${numFmt.format(sum.trips || 0)} trips.`;
+				const trips = sum.trips || 0;
+				phaseText.textContent = `${numFmt.format(sum.total || 0)} photo${sum.total === 1 ? '' : 's'} and videos on the map, ${numFmt.format(trips)} trip${trips === 1 ? '' : 's'}.`;
 				const bits = [];
 				if (sum.copied) bits.push(`${numFmt.format(sum.copied.copied)} copied from the disk${sum.copied.skipped ? ` (${numFmt.format(sum.copied.skipped)} were already there)` : ''}`);
 				const dup = sum.copied && sum.copied.duplicates;
