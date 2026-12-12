@@ -288,8 +288,8 @@
 		});
 		reload.addEventListener('click', () => submit(values()));
 
-		const library = data.items
-			? `${numFmt.format(data.items)} photos and videos on the map${data.generated ? `, last loaded ${dateFmt.format(new Date(data.generated))}` : ''}.`
+		const library = data.items || data.unplaced
+			? `${numFmt.format(data.items || 0)} photos and videos on the map${data.unplaced ? `, ${numFmt.format(data.unplaced)} without a location` : ''}${data.generated ? `, last loaded ${dateFmt.format(new Date(data.generated))}` : ''}.`
 			: 'Nothing on the map yet.';
 
 		card.replaceChildren(
@@ -340,7 +340,7 @@
 				error
 			]),
 			el('footer', { className: 'modal-foot' }, [
-				welcome || !data.items ? null : reload,
+				welcome || !(data.items || data.unplaced) ? null : reload,
 				el('span', { className: 'spacer' }),
 				welcome ? null : el('button', { type: 'button', className: 'btn', textContent: 'Cancel', on: { click: close } }),
 				save
@@ -468,7 +468,7 @@
 	function startOverSection(data, closeSettings) {
 		const so = data.startOver || {};
 		const box = el('div');
-		const items = data.items || 0;
+		const items = (data.items || 0) + (data.unplaced || 0);
 		const empty = !items && !so.files;
 		const go = el('button', { type: 'button', className: 'btn danger', textContent: 'Clean up and start over…', disabled: empty });
 		go.addEventListener('click', () => {
@@ -1021,7 +1021,8 @@
 				hide.hidden = true;
 				bar.style.width = '100%';
 				const trips = sum.trips || 0;
-				phaseText.textContent = `${numFmt.format(sum.total || 0)} photo${sum.total === 1 ? '' : 's'} and videos on the map, ${numFmt.format(trips)} trip${trips === 1 ? '' : 's'}.`;
+				phaseText.textContent = `${numFmt.format(sum.total || 0)} photo${sum.total === 1 ? '' : 's'} and videos on the map, ${numFmt.format(trips)} trip${trips === 1 ? '' : 's'}` +
+					`${sum.unplaced ? `, ${numFmt.format(sum.unplaced)} without a location (under "No location")` : ''}.`;
 				const bits = [];
 				if (sum.copied) bits.push(`${numFmt.format(sum.copied.copied)} copied from the disk${sum.copied.skipped ? ` (${numFmt.format(sum.copied.skipped)} were already there)` : ''}`);
 				const dup = sum.copied && sum.copied.duplicates;
@@ -1110,9 +1111,9 @@
 		}
 		if (last.noPlace) {
 			parts.push(last.noPlace === last.files
-				? `None of the ${n(last.files)} photos and videos has a location (GPS) in it.`
+				? (last.files === 1 ? "The photo or video has no location (GPS) in it." : `None of the ${n(last.files)} photos and videos has a location (GPS) in it.`)
 				: `${n(last.noPlace)} of the ${n(last.files)} photos and videos have no location (GPS) in them.`);
-			parts.push('Only photos with a location can be shown on the map. On a phone, turn on location in the camera settings.');
+			parts.push('Only photos with a location can be shown on the map; the others are under "No location". On a phone, turn on location in the camera settings.');
 		}
 		return parts.join(' ');
 	}

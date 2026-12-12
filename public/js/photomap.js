@@ -24,6 +24,7 @@
 
 	const state = {
 		items: [],
+		unplaced: [],    // photos and videos without a location: not on the map, under "No location"
 		trips: [],
 		months: [],      // 'YYYY-MM' for every month from first to last photo
 		from: 0,
@@ -60,6 +61,7 @@
 	}
 
 	function placeOf(item) {
+		if (item.lat == null) return 'No location';
 		return [item.place, item.country].filter(Boolean).join(', ') || 'Unknown place';
 	}
 
@@ -389,6 +391,7 @@
 		if (name === 'today') pane.replaceChildren(...todayPane());
 		if (name === 'favs') pane.replaceChildren(...favsPane());
 		if (name === 'stats') pane.replaceChildren(...statsPane());
+		if (name === 'unplaced') pane.replaceChildren(...unplacedPane());
 		if (name === 'results') pane.replaceChildren(...resultsPane());
 	}
 
@@ -430,12 +433,47 @@
 		]);
 	}
 
+	// Photos and videos without a location: by folder, oldest first, to look at in the viewer.
+	function unplacedPane() {
+		const list = state.unplaced;
+		if (!list.length) return [el('p', { className: 'empty', textContent: 'Every photo and video has a location.' })];
+		const out = [
+			el('p', { className: 'muted hint', textContent: `${mediaCount(list)} without a location (no GPS in the file), so not on the map. They are shown here to look at.` }),
+			el('div', {}, [
+				el('button', { type: 'button', className: 'chip', textContent: 'Slideshow',
+					on: { click: () => { openLightbox(list, 0); toggleSlideshow(); } } })
+			])
+		];
+		const byFolder = new Map();
+		list.forEach((item, index) => {
+			const key = item.folder || '(top folder)';
+			if (!byFolder.has(key)) byFolder.set(key, []);
+			byFolder.get(key).push([item, index]);
+		});
+		for (const [folder, entries] of [...byFolder].sort((a, b) => a[0].localeCompare(b[0]))) {
+			out.push(el('h3', { textContent: `${folder} · ${mediaCount(entries.map(([item]) => item))}` }));
+			for (const [item, index] of entries) {
+				// The folder is in the heading: the card shows the date and the file name.
+				out.push(el('button', { type: 'button', className: 'card', on: { click: () => openLightbox(list, index) } }, [
+					thumbImg(item),
+					el('div', {}, [
+						el('strong', { textContent: `${note(item).fav ? '★ ' : ''}${day(item)}${item.taken ? ` ${item.taken.slice(11, 16)}` : ''}` }),
+						el('span', { textContent: item.file }),
+						caption(item) ? el('span', { className: 'cap', textContent: caption(item) }) : el('span', { textContent: item.camera || '' })
+					])
+				]));
+			}
+		}
+		return out;
+	}
+
 	function favsPane() {
 		if (!state.notesOn) {
 			return [el('p', { className: 'empty', textContent: 'Favourites and captions could not be loaded.' })];
 		}
-		const favs = state.items.filter((i) => note(i).fav);
-		const captioned = state.items.filter((i) => caption(i) && !note(i).fav);
+		const everything = [...state.items, ...state.unplaced];
+		const favs = everything.filter((i) => note(i).fav);
+		const captioned = everything.filter((i) => caption(i) && !note(i).fav);
 		if (!favs.length && !captioned.length) {
 			return [el('p', { className: 'empty', textContent: 'Star photos in the viewer, or press F there, to collect them here. Captions you write show up here too.' })];
 		}
@@ -614,6 +652,7 @@
 		}
 		$('lbStage').replaceChildren(node);
 		$('lbTitle').textContent = placeOf(item);
+		$('lbMap').hidden = item.lat == null;
 		const time = item.taken ? item.taken.slice(11, 16) : '';
 		$('lbMeta').textContent = [day(item) + (time ? ` ${time}` : ''), `${item.folder}/${item.file}`, item.camera].filter(Boolean).join('  ·  ');
 		$('lbCount').textContent = `${lb.index + 1} / ${numFmt.format(list.length)}`;
@@ -859,6 +898,10 @@
 				.filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng))
 				.sort(byDate);
 			state.trips = Array.isArray(data.trips) ? data.trips : [];
+			state.unplaced = (Array.isArray(data.unplaced) ? data.unplaced : []).sort(byDate);
+			const tab = document.querySelector('[data-tab="unplaced"]');
+			tab.hidden = !state.unplaced.length;
+			tab.textContent = `No location (${numFmt.format(state.unplaced.length)})`;
 			await loadNotes();
 		} catch (err) {
 			console.error('Could not load /api/photos:', err);
@@ -890,6 +933,8 @@
 			const reason = last && library ? library.emptyReason(last) : '';
 			$('pane').replaceChildren(el('div', { className: 'empty' }, [
 				reason ? el('p', { className: 'empty-reason', textContent: reason }) : null,
+				state.unplaced.length ? el('button', { type: 'button', className: 'btn', textContent: `Look at the ${mediaCount(state.unplaced)} without a location`,
+					on: { click: () => showTab('unplaced') } }) : null,
 				// The Windows app starts from a disk; the server (a Mac, a NAS) usually from folders it can already see.
 				...(window.photomaps ? [
 					el('p', { textContent: 'Copy the photos and videos from a disk, and every one with a location shows up here.' }),

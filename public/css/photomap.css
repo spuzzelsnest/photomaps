@@ -87,7 +87,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 }
 #search input:focus { border-color: var(--accent); }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 1px solid var(--line); }
 .tabs button {
   flex: 1 1 auto; padding: 8px 2px; border: 0; background: none; white-space: nowrap;
   color: var(--muted); border-bottom: 2px solid transparent; font-size: 12.5px;
