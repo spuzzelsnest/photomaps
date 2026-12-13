@@ -176,11 +176,17 @@ the first one of these that looks real:
 4. the GPS time
 5. a date in the file name (`IMG_20240714_101010.jpg`, `PXL_...`, WhatsApp's `IMG-20240714-WA0001.jpg`,
    `Screenshot 2024-07-14 at 10.10.10.png`)
-6. the file's own date, which is only a guess
+6. a year, and maybe a month, in the name of a folder it is in on the disk (`1995`, `1995-07 zee`,
+   `Kerst 1987`, `juli 1992 Spanje`)
+7. the month, or year, that most (80%) of the other photos in the same folder have
+8. the file's own date, which is only a guess
 
-Dates before 1990, in the future, or that cameras use when their clock was never set (1 January
-1970, 1980, 2000 ...) are ignored. Without any date the photo goes to `No date`. The import notes
-say how many photos were sorted by each rule.
+A date inside the file without a camera make or model that is later than the year in its folder
+name looks like a scan date (a 1987 print scanned in 2026): then the folder's year wins.
+A year without a month goes to a folder like `1987\1987-00`. Dates before 1900, in the future, or
+that cameras use when their clock was never set (1 January 1970, 1980, 2000 ...) are ignored.
+Without any date the photo goes to `No date`. The import notes say how many photos were sorted by
+each rule.
 
 ### What happens when photos load
 
@@ -197,7 +203,7 @@ say how many photos were sorted by each rule.
    photo app (Photos, Lightroom) saved with it, the creation date (for a video its media date,
    in this computer's time rather than UTC), the GPS time, then a date in the file name
    (`IMG_20240714_101010.jpg`, `PXL_...`, WhatsApp's `IMG-20240714-WA0001.jpg`, `Screenshot 2024-07-14 at ...`).
-   Dates before 1990, in the future, or that cameras use when their clock was never set
+   Dates before 1900, in the future, or that cameras use when their clock was never set
    (1 January 1970, 1980, 2000 ...) are ignored. When these rules change, the next import reads
    the dates of the photos on the map once more ("Reading the dates again"); no pictures are made again.
 3. Every file gets a content hash (BLAKE2b, 20 bytes), once; after that only new or changed
