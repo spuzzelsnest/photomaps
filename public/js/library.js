@@ -208,7 +208,7 @@
 			return;
 		}
 
-		const folders = { photos: [...data.photosDirs], videos: [...data.videosDirs] };
+		const folders = { photos: [...data.photosDirs], videos: [...data.videosDirs], trips: [...(data.tripFolders || [])] };
 		const error = el('p', { className: 'form-error', role: 'alert', hidden: true });
 
 		function folderList(kind, label, hint) {
@@ -226,12 +226,13 @@
 							on: { click: () => { folders[kind].splice(i, 1); draw(); } }
 						})
 					])),
-					folders[kind].length ? null : el('p', { className: 'muted folder-none', textContent: 'No folder yet.' }),
+					folders[kind].length ? null : el('p', { className: 'muted folder-none', textContent: kind === 'trips' ? 'None: only #trip folders inside the photo and video folders count.' : 'No folder yet.' }),
 					el('button', {
 						type: 'button', className: 'btn add', textContent: '+ Add a folder',
 						on: {
 							click: async () => {
-								const dir = await pickFolder(folders[kind][folders[kind].length - 1], `Choose a ${kind === 'photos' ? 'photo' : 'video'} folder`);
+								const title = kind === 'trips' ? 'Choose a disk or folder with #trip folders' : `Choose a ${kind === 'photos' ? 'photo' : 'video'} folder`;
+								const dir = await pickFolder(folders[kind][folders[kind].length - 1], title);
 								if (dir && !folders[kind].includes(dir)) folders[kind].push(dir);
 								draw();
 							}
@@ -274,6 +275,7 @@
 		const values = () => ({
 			photosDirs: folders.photos,
 			videosDirs: folders.videos,
+			tripFolders: folders.trips,
 			videoCopies: videoCopies.checked,
 			sortMedia: sortMedia.checked,
 			...(server ? { shareOnNetwork: share.checked, port: Number(port.value) } : {})
@@ -310,6 +312,7 @@
 				]),
 				folderList('photos', 'Photo folders', 'Folders inside them are included too.'),
 				folderList('videos', 'Video folders', 'Videos with a location show on the map as well.'),
+				folderList('trips', 'Trips from folder names', 'A folder with #trip in its name is a trip: "Munchen #trip", or "Verlof Engeland #trip=Canterbury" to name the place. Its photos without GPS get a pin there, with a dashed ring; nothing is written into the files. When your photos were copied by year and month, add the disk they came from (like your NAS): photomaps finds the copies by name, size and date.'),
 				el('section', { className: 'set-section' }, [
 					el('h3', { textContent: 'Videos' }),
 					el('label', { className: 'switch', htmlFor: 'setVideoCopies' }, [

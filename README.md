@@ -22,7 +22,8 @@ What it does:
 - Photo pins and mosaic clusters (click a cluster to zoom in, or to open it when the photos share one spot)
 - Full-screen viewer with filmstrip, slideshow, playable videos, keyboard (← → space Esc) and swipe
 - Timeline with a photo histogram: drag both ends, or press play to move through the years
-- Trips found automatically (days away from that year's home), with the route drawn on the map
+- Trips found automatically (days away from that year's home), with the route drawn on the map,
+  and trips you mark yourself with `#trip` in a folder name (for photos without GPS)
 - Heatmap, On this day, Stats (countries, years, places), and search on place, folder, date or camera
 - Favourites and captions: star a photo (button or F) and write a caption in the viewer
 - Settings screen to choose your folders, and a loading screen that shows the progress. Once the
@@ -120,6 +121,7 @@ The settings screen writes them to `.env` (ignored by git). You can also edit it
 | `VIDEOS_DIR` | Folder(s) with your videos, the same way. |
 | `VIDEO_COPIES` | `1`: make a copy of each video that plays in every browser (slow the first time). `0`: don't. |
 | `SORT_MEDIA` | `1`: move a video found in a photo folder to the same subfolder of the video folder (`pix/2026/Munchen/a.mov` → `vids/2026/Munchen/a.mov`), and a photo in a video folder to the photo folder. `0` (default): don't. |
+| `TRIP_FOLDERS` | Disk(s) or folder(s) with folders marked `#trip`, such as the NAS your library was copied from by year and month (see *Trips from folder names*). |
 | `HOST` | `127.0.0.1` (default): only this computer. `0.0.0.0`: everyone on your home network. |
 | `PORT` | The server's port (default 8450). |
 | `HTTPS_KEY_PASSPHRASE` | Only if you gave the certificate key a passphrase. |
@@ -258,6 +260,32 @@ npm run short-extensions
 npm run short-extensions -- --apply
 ```
 
+### Trips from folder names
+
+Photos without GPS never make a trip by themselves. To make one, put `#trip` in the name of the
+folder that holds the trip's photos (at the start, the end, anywhere):
+
+| Folder | Trip | Pin |
+| --- | --- | --- |
+| `Munchen #trip` or `#trip Munchen` | Munchen | München (the name is looked up) |
+| `26-09_Barcelona - work trip #trip` | 26-09_Barcelona - work trip | Barcelona (a part of the name) |
+| `Verlof Engeland #trip=Canterbury` | Verlof Engeland | Canterbury |
+| `Rondreis #trip=48.137,11.575` | Rondreis | these coordinates |
+
+Every photo and video in the folder, and in the folders inside it, belongs to the trip. Those without
+GPS get a pin at the trip's place, shown with a dashed ring and "(trip folder)" next to the place;
+those with GPS keep their own place. Nothing is written into the files: remove `#trip` from the name
+and the next load takes the trip and its pins away again. Places are looked up offline in the GeoNames
+city list (the whole name, then its parts, then its words; the biggest city of that name). When no
+place is found the trip is still listed, without a pin, and the import notes say so.
+
+The `#trip` folders count in the photo and video folders themselves, and on the disks in
+**Settings → Trips from folder names** (`TRIP_FOLDERS`). The second is for a library that was copied
+with *Sort by year and month*, where the folder names are gone: add the disk it came from (a NAS,
+for instance), and the copies are found by name, size and modified date. Only the files inside
+`#trip` folders on that disk are looked at. A disk you import with *Import a disk* is added by itself
+when it has `#trip` folders. When such a disk cannot be reached, what was found there last time is used.
+
 ### Duplicates
 
 When copying a disk, a photo that is on the disk twice (also under another name) is copied once,
@@ -335,6 +363,7 @@ How it is put together:
 | `lib/dates.js` | when a photo or video was taken: the rules for the date folders and the map |
 | `lib/dedupe.js` | Settings → Duplicates: exact copies by their stored hashes; moves the extras aside after hashing them again |
 | `lib/importer.js` | reads dates and places, makes the pictures, names places, finds trips |
+| `lib/tripfolders.js` | trips from folders marked `#trip`: which files are in them (also on the disk they were copied from) and where they were |
 | `lib/tools.js` | downloads and updates exiftool and ffmpeg on Windows |
 | `lib/updates.js` | asks GitHub for the newest photomaps release |
 | `public/` | the page: map (`js/photomap.js`), settings and loading (`js/library.js`), the globe (`js/globe.js`) |

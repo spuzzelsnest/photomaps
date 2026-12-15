@@ -62,7 +62,14 @@
 
 	function placeOf(item) {
 		if (item.lat == null) return 'No location';
-		return [item.place, item.country].filter(Boolean).join(', ') || 'Unknown place';
+		const where = [item.place, item.country].filter(Boolean).join(', ') || 'Unknown place';
+		// No GPS in the file: the place comes from the #trip folder it is in.
+		return item.placedBy === 'trip' ? `${where} (trip folder)` : where;
+	}
+
+	// A trip's photos and videos: those on the map, then those without a place.
+	function tripItems(trip) {
+		return [...state.items, ...state.unplaced].filter((i) => i.trip === trip.id);
 	}
 
 	function flag(code) {
@@ -180,7 +187,7 @@
 		if (markers.has(item.id)) return markers.get(item.id);
 		const marker = L.marker([item.lat, item.lng], { icon: pinIcon(item), keyboard: true, alt: placeOf(item) });
 		marker.item = item;
-		marker.bindTooltip(`${day(item)} · ${item.place || ''}`, { className: 'tip', direction: 'top', offset: [0, -24] });
+		marker.bindTooltip(`${day(item)} · ${item.place || ''}${item.placedBy === 'trip' ? ' (trip folder)' : ''}`, { className: 'tip', direction: 'top', offset: [0, -24] });
 		marker.on('click', () => openLightbox(state.visible, state.visible.indexOf(item)));
 		markers.set(item.id, marker);
 		return marker;
@@ -190,7 +197,8 @@
 		const inner = el('div', { className: 'pin-in' });
 		inner.style.backgroundImage = `url("${media(item.thumb) || media(item.image)}")`;
 		const fav = note(item).fav ? ' fav' : '';
-		return L.divIcon({ className: `pin ${item.type}${fav}`, html: inner, iconSize: [46, 46], iconAnchor: [23, 23] });
+		const set = item.placedBy === 'trip' ? ' set' : '';
+		return L.divIcon({ className: `pin ${item.type}${fav}${set}`, html: inner, iconSize: [46, 46], iconAnchor: [23, 23] });
 	}
 
 	function mosaicIcon(group) {
@@ -397,23 +405,32 @@
 
 	function tripsPane() {
 		if (!state.trips.length) return [el('p', { className: 'empty', textContent: 'No trips found yet.' })];
-		const byId = new Map(state.items.map((i) => [i.id, i]));
+		const byId = new Map([...state.items, ...state.unplaced].map((i) => [i.id, i]));
 		const out = [];
 		let year = null;
 		for (const trip of [...state.trips].reverse()) {
-			const y = trip.start.slice(0, 4);
+			const y = trip.start ? trip.start.slice(0, 4) : 'No date';
 			if (y !== year) { out.push(el('h3', { textContent: y })); year = y; }
 			const cover = byId.get(trip.cover);
-			const days = Math.round((Date.parse(trip.end.slice(0, 10)) - Date.parse(trip.start.slice(0, 10))) / 86400000) + 1;
+			const days = trip.start ? Math.round((Date.parse(trip.end.slice(0, 10)) - Date.parse(trip.start.slice(0, 10))) / 86400000) + 1 : 0;
+			const list = tripItems(trip);
+			const onMap = list.filter((i) => i.lat != null);
+			// A trip folder: where its place came from, or that it has none yet.
+			const where = trip.folder
+				? (trip.place ? `Trip folder · ${trip.place}` : 'Trip folder · no place found: name it with #trip=City')
+				: trip.countries.join(', ');
 			out.push(el('button', {
-				type: 'button', className: 'card', dataset: { trip: trip.id },
-				on: { click: () => setFilter({ label: `Trip: ${trip.name}`, ids: new Set(state.items.filter((i) => i.trip === trip.id).map((i) => i.id)), trip: trip.id }) }
+				type: 'button', className: `card${trip.folder ? ' folder-trip' : ''}`, dataset: { trip: trip.id },
+				title: trip.folder || '',
+				on: { click: () => (onMap.length
+					? setFilter({ label: `Trip: ${trip.name}`, ids: new Set(onMap.map((i) => i.id)), trip: trip.id })
+					: openLightbox(list, 0)) }
 			}, [
 				cover ? thumbImg(cover) : el('img'),
 				el('div', {}, [
 					el('strong', { textContent: trip.name }),
-					el('span', { textContent: `${dateFmt.format(new Date(trip.start.slice(0, 10)))} · ${days} day${days > 1 ? 's' : ''}` }),
-					el('span', { textContent: `${trip.countries.join(', ')} · ${mediaCount(state.items.filter((i) => i.trip === trip.id))}` })
+					el('span', { textContent: trip.start ? `${dateFmt.format(new Date(trip.start.slice(0, 10)))} · ${days} day${days > 1 ? 's' : ''}` : 'No date' }),
+					el('span', { textContent: `${where} · ${mediaCount(list)}` })
 				])
 			]));
 		}

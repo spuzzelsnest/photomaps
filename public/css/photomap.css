@@ -234,6 +234,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .leaflet-tooltip.tip::before { display: none; }
 
 /* ---- favourites and captions ---- */
+/* A place set by a #trip folder, not by GPS in the file: a dashed ring. */
+.pin.set .pin-in { border-style: dashed; }
 .pin.fav .pin-in { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(245, 177, 76, 0.45), 0 3px 10px rgba(0, 0, 0, 0.55); }
 .pin.fav .pin-in::before {
   content: "★"; position: absolute; left: -5px; top: -5px;
